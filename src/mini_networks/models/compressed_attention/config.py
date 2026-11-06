@@ -1,19 +1,19 @@
-"""Config for the mini DeepSeek V4 language model."""
+"""Config for the mini compressed attention language model."""
 from __future__ import annotations
 
 from mini_networks.models.transformer.config import TransformerConfig
 
 
-class DeepseekConfig(TransformerConfig):
-    """Mini DeepSeek V4 (arXiv 2606.19348) as a first-class zoo entry.
+class CompressedAttentionConfig(TransformerConfig):
+    """Mini compressed attention (after the DeepSeek V4 report, arXiv 2606.19348).
 
     Same char-level corpus, tokenizer, and trainer contract as `transformer` /
-    `moe` / `kimi`, so the eval_loss column is a direct architecture
-    comparison. The V4-specific machinery (CSA/HCA compressed attention, mHC
-    hyper-connections, DeepSeekMoE) lives in models/deepseek/model.py.
+    `moe` / `delta_attention`, so the eval_loss column is a direct architecture
+    comparison. The paper-specific machinery (CSA/HCA compressed attention, mHC
+    hyper-connections, fine-grained MoE) lives in models/compressed_attention/model.py.
     """
 
-    model_name: str = "deepseek"
+    model_name: str = "compressed_attention"
 
     n_layers: int = 8          # interleaved CSA/HCA (see hca_every)
 
@@ -31,10 +31,10 @@ class DeepseekConfig(TransformerConfig):
     n_hc: int = 2              # residual stream width multiplier (paper-typical small n)
     sinkhorn_iters: int = 10   # Sinkhorn-Knopp iterations projecting B onto doubly stochastic
 
-    # --- DeepSeekMoE FFN ---
-    ds_num_experts: int = 8    # fine-grained routed expert pool
-    ds_top_k: int = 2          # active routed experts per token
-    ds_num_shared: int = 1     # always-on shared experts
+    # --- fine-grained MoE FFN ---
+    fine_num_experts: int = 8    # fine-grained routed expert pool
+    fine_top_k: int = 2          # active routed experts per token
+    fine_num_shared: int = 1     # always-on shared experts
     balance_gamma: float = 0.01  # aux-loss-free bias-balancing step (sign rule)
 
     # --- Multi-Token Prediction ---

@@ -18,7 +18,7 @@ field expert's job; this file is the design contract.
   `shapeRendering="crispEdges"` + `imageRendering: pixelated`.
 - Integers only. `Math.round` anything computed (`xT = Math.round(tx(tt))`,
   `px = (v) => Math.round(PLANE.x + PLANE.s / 2 + v * R)`). Fractional rects
-  (`GrokCard` 0.75×0.6 cells, `DSCard` pitch 5.5) and `+0.5` stroked lines
+  (`GrokCard` 0.75×0.6 cells, `CompressedCard` pitch 5.5) and `+0.5` stroked lines
   (`gnn.tsx` edges, `strokeWidth 0.5`) anti-alias and break the grammar.
 - Margins: input at `x = 16`; right-anchored text at `w − 14/16`; footer legend
   at `y = h − 14`; headers at `y = 12…18`; family inset panel at `x = 10`,
@@ -144,8 +144,8 @@ not gold: `ramp[6]` is a DATA colour (the goal cell, community 3).
   it introduces; dim `T.wire` in diffusion (`skip = concat`, `textDim`) because
   there the U-Net is inherited and the noise chain is the point. Same shape,
   different emphasis — that is the rule.
-- LM family: `CHIPS[name].hot` lights only the introduced layer type (kimi:
-  gated full + global; deepseek: HCA); the inherited transformer chips stay
+- LM family: `CHIPS[name].hot` lights only the introduced layer type (delta_attention:
+  gated full + global; compressed_attention: HCA); the inherited transformer chips stay
   `T.accentLo`.
 - Inherited parts keep the parent's exact shapes: `Bars bw=3 gap=2`, 56-px
   thumbs, `textDim` headers, the Diamond + name + value.
@@ -170,7 +170,7 @@ this; `T.accent` + the note is the honest reading.
 - Paint only with `Theme` tokens. A theme is a palette swap plus `shadow`:
   paper puts a hard +2,+2 shadow under Thumbs and +1,+1 under Bars; pixel has
   none. Even the Diamond's 1-px core is a token (`theme.spark`). The
-  `"#ffffff"` uses (transformer/recur ok-glyphs, gnn labelled nodes, deepseek
+  `"#ffffff"` uses (transformer/recur ok-glyphs, gnn labelled nodes, compressed_attention
   window text) are drift — on paper they are white boxes on cream.
 - A host may pick a theme that matches its material, never a new set of
   roles: `dusk` is `pixel` with the ground, panel, frame, wire, text and the
@@ -221,7 +221,7 @@ const frame = useTick(3, 3, still);          // 3 fps, frames 0 → 1 → 2 → 
 
 1. Text walls: moe's 7-row column at `x+370`, text_diffusion's 8 rows at
    `x+340`, alphazero's four 12-px footer rows — the figcaption's job.
-2. Fractional geometry (GrokCard, DSCard, gnn edges) and the no-op
+2. Fractional geometry (GrokCard, CompressedCard, gnn edges) and the no-op
    `transform="translate(0 0)"` in `LMCard`.
 3. Hardcoded `#ffffff` outside the Diamond core.
 4. A diagram with no Diamond: `lm.tsx` ends with `void Diamond;` — the balance

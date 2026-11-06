@@ -56,6 +56,9 @@ class TransformerTrainer(BaseTrainer):
             **ffn_kwargs,
         ).to(config.device)
 
+    def _optimizer(self, model: TransformerLM, config: TransformerConfig) -> optim.Optimizer:
+        return optim.AdamW(model.parameters(), lr=config.learning_rate)
+
     def train(self, config: BaseConfig, dataloader: DataLoader, logger: Logger) -> None:
         assert isinstance(config, TransformerConfig)
 
@@ -71,7 +74,7 @@ class TransformerTrainer(BaseTrainer):
         effective_config = config.model_copy(update={"vocab_size": actual_vocab_size})
         model = self._build(effective_config)
         self.model = model
-        optimizer = optim.AdamW(model.parameters(), lr=config.learning_rate)
+        optimizer = self._optimizer(model, config)
         logger.log_config(effective_config.model_dump())
 
         for epoch in range(config.effective_epochs):

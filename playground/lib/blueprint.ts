@@ -50,7 +50,7 @@ export const PLACEMENT: Record<string, { col: number; row: number }> = {
   audio_classifier: { col: 1, row: 5 }, audio_spectrogram: { col: 2, row: 5 }, audio_melspectrogram: { col: 3, row: 5 },
   // sequence block (cols 4-6)
   text_token_classifier: { col: 4, row: 2 }, moe: { col: 5, row: 2 }, audio_transformer: { col: 6, row: 2 },
-  text_seq2seq: { col: 4, row: 3 }, kimi: { col: 5, row: 3 }, deepseek: { col: 6, row: 3 },
+  text_seq2seq: { col: 4, row: 3 }, delta_attention: { col: 5, row: 3 }, compressed_attention: { col: 6, row: 3 },
   rag: { col: 4, row: 4 }, grokking: { col: 5, row: 4 }, text_diffusion: { col: 6, row: 4 },
   // generative block
   tabular_diffusion: { col: 9, row: 2 },

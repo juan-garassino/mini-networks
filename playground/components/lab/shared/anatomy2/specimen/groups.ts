@@ -9,7 +9,7 @@ export interface Group { label: string; models: string[] }
 const SHELVES: Group[] = [
   { label: "images", models: ["classifier", "resnet", "mobilenet", "convnext", "vit", "detection", "sam", "segmentation", "unet_ae"] },
   { label: "making new things", models: ["diffusion", "vae", "gan", "pixelcnn", "tabular_diffusion", "text_diffusion", "nerf"] },
-  { label: "language", models: ["transformer", "rnn", "mamba", "moe", "kimi", "deepseek", "grokking", "text_token_classifier", "text_seq2seq", "lora", "rag"] },
+  { label: "language", models: ["transformer", "rnn", "mamba", "moe", "delta_attention", "compressed_attention", "grokking", "text_token_classifier", "text_seq2seq", "lora", "rag"] },
   { label: "matching pairs", models: ["clip", "simclr", "dino", "vision_embed"] },
   { label: "sound", models: ["audio_classifier", "audio_spectrogram", "audio_melspectrogram", "audio_transformer"] },
   { label: "tables and graphs", models: ["tabular_classifier", "gnn", "rpp_classifier"] },

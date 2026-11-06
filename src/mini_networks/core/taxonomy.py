@@ -76,13 +76,15 @@ MECHANISMS: dict[str, Mechanism] = {
     "encoder-decoder-cross-attention": Mechanism("decoder attends over a separately encoded source", f"{SRC}/models/text_seq2seq/model.py"),
     "bidirectional-encoding":    Mechanism("attention without a causal mask (BERT-style)", f"{SRC}/models/text_token_classifier/model.py"),
     "expert-routing":            Mechanism("top-k router dispatching tokens to expert FFNs", f"{SRC}/models/transformer/model.py"),
-    "delta-rule-attention":      Mechanism("linear-time delta-rule recurrence with bounded decay (KDA)", f"{SRC}/models/kimi/model.py"),
-    "attention-residuals":       Mechanism("attention over depth: layers read previous block outputs", f"{SRC}/models/kimi/model.py"),
-    "latent-moe":                Mechanism("routed experts operating in a compressed latent space", f"{SRC}/models/kimi/model.py"),
-    "softcapped-glu":            Mechanism("SiTU-GLU: both GLU factors tanh-softcapped", f"{SRC}/models/kimi/model.py"),
-    "kv-compression-attention":  Mechanism("pool m tokens into one KV entry; sparse/dense hybrid (CSA/HCA)", f"{SRC}/models/deepseek/model.py"),
-    "hyper-connections":         Mechanism("widened residual stream mixed by doubly-stochastic maps (mHC)", f"{SRC}/models/deepseek/model.py"),
-    "multi-token-prediction":    Mechanism("auxiliary head predicting token t+2 (MTP)", f"{SRC}/models/deepseek/model.py"),
+    "delta-rule-attention":      Mechanism("linear-time delta-rule recurrence with bounded decay", f"{SRC}/models/delta_attention/model.py"),
+    "attention-residuals":       Mechanism("attention over depth: layers read previous block outputs", f"{SRC}/models/delta_attention/model.py"),
+    "latent-moe":                Mechanism("routed experts operating in a compressed latent space", f"{SRC}/models/delta_attention/model.py"),
+    "softcapped-glu":            Mechanism("SiTU-GLU: both GLU factors tanh-softcapped", f"{SRC}/models/delta_attention/model.py"),
+    "kv-compression-attention":  Mechanism("pool m tokens into one KV entry; sparse/dense hybrid (CSA/HCA)", f"{SRC}/models/compressed_attention/model.py"),
+    "hyper-connections":         Mechanism("widened residual stream mixed by doubly-stochastic maps (mHC)", f"{SRC}/models/compressed_attention/model.py"),
+    "multi-token-prediction":    Mechanism("auxiliary head predicting token t+2 (MTP)", f"{SRC}/models/compressed_attention/model.py"),
+    "ngram-lookup-memory":       Mechanism("learned n-gram rows behind a fixed hash, gated by the hidden state", f"{SRC}/models/engram/model.py"),
+    "weight-tied-recurrence":    Mechanism("one block of shared weights run for many passes, with input injection", f"{SRC}/models/looped_transformer/model.py"),
     "delayed-generalization":    Mechanism("grokking: val accuracy jumps long after memorization", f"{SRC}/models/grokking/model.py"),
     "retrieval-augmentation":    Mechanism("retriever prepends evidence to the generator's context", f"{SRC}/models/rag/model.py"),
     "reward-model-ppo":          Mechanism("learned reward + PPO fine-tuning of an LM", f"{SRC}/models/rlhf/model.py"),
@@ -100,6 +102,11 @@ def _e(introduces: tuple[str, ...], note: str = "") -> ModelTaxon:
 def _d(builds_on: tuple[str, ...], introduces: tuple[str, ...] = (), note: str = "") -> ModelTaxon:
     return ModelTaxon(level="derived", introduces=introduces, builds_on=builds_on, note=note)
 
+
+# Trained and in the API, but not on the playground's maps yet: every design's layout is
+# drafted model by model, so a model joins /web/taxonomy once its castle, station and
+# diagram exist.
+NOT_ON_THE_MAPS = frozenset({"engram", "looped_transformer"})
 
 MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     # -------------------------------------------------------- 16 elementary atoms
@@ -140,12 +147,14 @@ MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     "text_seq2seq":          _d(("transformer",), ("encoder-decoder-cross-attention",), "translate, don't just continue"),
     "text_token_classifier": _d(("transformer",), ("bidirectional-encoding",), "per-token labels, no causal mask"),
     "moe":                   _d(("transformer",), ("expert-routing",), "sparse capacity via a router"),
-    "kimi":                  _d(("transformer", "moe", "mamba"),
+    "delta_attention":       _d(("transformer", "moe", "mamba"),
                                 ("delta-rule-attention", "attention-residuals", "latent-moe", "softcapped-glu"),
-                                "mini Kimi K3: hybrid linear/global attention frontier LM"),
-    "deepseek":              _d(("transformer", "moe"),
+                                "hybrid linear/global attention frontier LM"),
+    "compressed_attention":  _d(("transformer", "moe"),
                                 ("kv-compression-attention", "hyper-connections", "multi-token-prediction"),
-                                "mini DeepSeek V4: compressed-KV frontier LM"),
+                                "compressed-KV frontier LM"),
+    "engram":                _d(("transformer",), ("ngram-lookup-memory",), "look up what never changes, compute the rest"),
+    "looped_transformer":    _d(("transformer",), ("weight-tied-recurrence",), "the same weights, more passes"),
     "grokking":              _d(("transformer",), ("delayed-generalization",), "the phenomenon, not a new architecture"),
     "rag":                   _d(("transformer",), ("retrieval-augmentation",), "retrieve, then generate"),
     "rlhf":                  _d(("transformer", "reinforce"), ("reward-model-ppo",), "align an LM with learned reward"),

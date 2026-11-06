@@ -137,32 +137,32 @@
             "home": "src/mini_networks/models/transformer/model.py"
         },
         "delta-rule-attention": {
-            "description": "linear-time delta-rule recurrence with bounded decay (KDA)",
-            "home": "src/mini_networks/models/kimi/model.py"
+            "description": "linear-time delta-rule recurrence with bounded decay",
+            "home": "src/mini_networks/models/delta_attention/model.py"
         },
         "attention-residuals": {
             "description": "attention over depth: layers read previous block outputs",
-            "home": "src/mini_networks/models/kimi/model.py"
+            "home": "src/mini_networks/models/delta_attention/model.py"
         },
         "latent-moe": {
             "description": "routed experts operating in a compressed latent space",
-            "home": "src/mini_networks/models/kimi/model.py"
+            "home": "src/mini_networks/models/delta_attention/model.py"
         },
         "softcapped-glu": {
             "description": "SiTU-GLU: both GLU factors tanh-softcapped",
-            "home": "src/mini_networks/models/kimi/model.py"
+            "home": "src/mini_networks/models/delta_attention/model.py"
         },
         "kv-compression-attention": {
             "description": "pool m tokens into one KV entry; sparse/dense hybrid (CSA/HCA)",
-            "home": "src/mini_networks/models/deepseek/model.py"
+            "home": "src/mini_networks/models/compressed_attention/model.py"
         },
         "hyper-connections": {
             "description": "widened residual stream mixed by doubly-stochastic maps (mHC)",
-            "home": "src/mini_networks/models/deepseek/model.py"
+            "home": "src/mini_networks/models/compressed_attention/model.py"
         },
         "multi-token-prediction": {
             "description": "auxiliary head predicting token t+2 (MTP)",
-            "home": "src/mini_networks/models/deepseek/model.py"
+            "home": "src/mini_networks/models/compressed_attention/model.py"
         },
         "delayed-generalization": {
             "description": "grokking: val accuracy jumps long after memorization",
@@ -453,7 +453,7 @@
                 "transformer"
             ],
             "note": "two modalities, one embedding space",
-            "description": "Contrastive image\u2013text matching on MNIST"
+            "description": "Contrastive image–text matching on MNIST"
         },
         {
             "name": "lora",
@@ -465,7 +465,7 @@
                 "classifier"
             ],
             "note": "adapt a frozen base with tiny deltas",
-            "description": "Low-rank fine-tuning: MNIST \u2192 FashionMNIST"
+            "description": "Low-rank fine-tuning: MNIST → FashionMNIST"
         },
         {
             "name": "detection",
@@ -477,7 +477,7 @@
                 "classifier"
             ],
             "note": "conv features + localization heads",
-            "description": "YOLO-style digit localisation on 56\u00d756 canvas"
+            "description": "YOLO-style digit localisation on 56×56 canvas"
         },
         {
             "name": "unet_ae",
@@ -599,7 +599,7 @@
             "description": "Mixture-of-Experts LM: router + top-1 experts + balance loss"
         },
         {
-            "name": "kimi",
+            "name": "delta_attention",
             "level": "derived",
             "introduces": [
                 "delta-rule-attention",
@@ -612,11 +612,11 @@
                 "moe",
                 "mamba"
             ],
-            "note": "mini Kimi K3: hybrid linear/global attention frontier LM",
-            "description": "Mini Kimi K3: KDA linear-attention hybrid + AttnRes + LatentMoE (SiTU-GLU)"
+            "note": "hybrid linear/global attention frontier LM",
+            "description": "Delta attention: linear-time delta-rule hybrid + attention residuals + latent MoE"
         },
         {
-            "name": "deepseek",
+            "name": "compressed_attention",
             "level": "derived",
             "introduces": [
                 "kv-compression-attention",
@@ -627,8 +627,8 @@
                 "transformer",
                 "moe"
             ],
-            "note": "mini DeepSeek V4: compressed-KV frontier LM",
-            "description": "Mini DeepSeek V4: CSA/HCA compressed attention + mHC + DeepSeekMoE + MTP"
+            "note": "compressed-KV frontier LM",
+            "description": "Compressed attention: CSA/HCA + hyper-connections + fine-grained MoE + t+2 head"
         },
         {
             "name": "grokking",
@@ -677,7 +677,7 @@
                 "rlhf"
             ],
             "note": "critic-free group advantages",
-            "description": "GRPO: group-relative advantages, no value net (DeepSeek)"
+            "description": "GRPO: group-relative advantages, no value net"
         },
         {
             "name": "dpo",
@@ -689,7 +689,7 @@
                 "rlhf"
             ],
             "note": "preferences without a reward model",
-            "description": "DPO: preference pairs, no RL \u2014 implicit KL via reference"
+            "description": "DPO: preference pairs, no RL — implicit KL via reference"
         },
         {
             "name": "sam",
@@ -703,7 +703,7 @@
                 "transformer"
             ],
             "note": "the prompt chooses what to segment",
-            "description": "Mini SAM: promptable segmentation \u2014 clicks choose which digit to mask"
+            "description": "Mini SAM: promptable segmentation — clicks choose which digit to mask"
         }
     ],
     "compositions": [
@@ -714,7 +714,7 @@
                 "diffusion",
                 "vae"
             ],
-            "description": "CLIP + Diffusion \u2014 text-guided image generation"
+            "description": "CLIP + Diffusion — text-guided image generation"
         },
         {
             "name": "transformer_clip_diffusion",
@@ -723,7 +723,7 @@
                 "clip",
                 "diffusion"
             ],
-            "description": "Transformer + CLIP + Diffusion \u2014 LM steers generation"
+            "description": "Transformer + CLIP + Diffusion — LM steers generation"
         },
         {
             "name": "gan_diffusion_comparison",
@@ -731,7 +731,7 @@
                 "gan",
                 "diffusion"
             ],
-            "description": "GAN vs Diffusion \u2014 side-by-side educational comparison"
+            "description": "GAN vs Diffusion — side-by-side educational comparison"
         },
         {
             "name": "clip_guided_gan",
@@ -881,7 +881,7 @@
                 "vit",
                 "transformer"
             ],
-            "description": "Mini VLM: vision patch prefix + causal LM \u2014 templated MNIST QA in words"
+            "description": "Mini VLM: vision patch prefix + causal LM — templated MNIST QA in words"
         }
     ]
 }

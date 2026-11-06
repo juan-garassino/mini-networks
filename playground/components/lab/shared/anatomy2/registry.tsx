@@ -194,13 +194,13 @@ const LM_DEFS: Record<LMName, { title: string; truth: string; badge: string }> =
     truth: "Drawn from the code: 4 blocks of causal attention whose feed-forward is a mixture of 4 experts with top-1 routing, a shared path scaled by a learned 0.3, and a balance loss (KL to uniform). There is no local moe checkpoint, so the routes are an illustration; the balance loss is computed exactly from them.",
     badge: "structure; routes illustrative",
   },
-  kimi: {
-    title: "kimi — three forgetful linear layers, then one that sees everything",
-    truth: "Drawn from the code: 9 layers — Kimi Delta Attention ×3 then gated full attention, twice, plus a final global layer; a dense first FFN, then LatentMoE (2 shared + top-2 of 8 routed experts in a 64-d latent). The retention curves are exact for the config's bound α ∈ (e⁻⁵, 1). No local checkpoint: which experts fire is illustrative.",
+  delta_attention: {
+    title: "delta_attention — three forgetful linear layers, then one that sees everything",
+    truth: "Drawn from the code: 9 layers — delta attention ×3 then gated full attention, twice, plus a final global layer; a dense first FFN, then LatentMoE (2 shared + top-2 of 8 routed experts in a 64-d latent). The retention curves are exact for the config's bound α ∈ (e⁻⁵, 1). No local checkpoint: which experts fire is illustrative.",
     badge: "structure; experts illustrative",
   },
-  deepseek: {
-    title: "deepseek — compress the past so a query reads a short summary",
+  compressed_attention: {
+    title: "compressed_attention — compress the past so a query reads a short summary",
     truth: "Drawn from the code on the first 64 characters of Tiny Shakespeare: CSA keeps 1 entry per 4 characters and reads the top 8, HCA keeps 1 per 16 and reads all, plus a 16-character raw window. The Sinkhorn projection used by mHC is computed exactly on a random matrix. No local checkpoint: which 8 CSA entries win is illustrative.",
     badge: "structure; picks illustrative",
   },

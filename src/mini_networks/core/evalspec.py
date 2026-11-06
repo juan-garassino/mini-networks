@@ -85,8 +85,12 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # mirror moe/mamba (sparse/hybrid capacity trades early CE for scaling
     # properties the M budget can't show). PROVISIONAL until the first
     # M cloud sweep sets honest bands.
-    "kimi":                  _loss(2.8, 2.2, provisional=True),
-    "deepseek":              _loss(2.8, 2.2, provisional=True),
+    "delta_attention":       _loss(2.8, 2.2, provisional=True),
+    "compressed_attention":  _loss(2.8, 2.2, provisional=True),
+    # Same corpus and chassis as `transformer`, so its bars until a real run says
+    # otherwise. PROVISIONAL: set from the first trained runs.
+    "engram":                _loss(2.6, 2.0, provisional=True),
+    "looped_transformer":    _loss(2.6, 2.0, provisional=True),
     # PROVISIONAL: the val-accuracy jump may or may not land inside the M step
     # budget (20k steps); at L (100k) the paper's setup reaches ~1.0. Finalize
     # from the first M sweep. Train loss drops fast, so the S trend check holds.

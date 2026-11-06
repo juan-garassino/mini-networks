@@ -69,18 +69,38 @@ All three families expose the **same interface** so trainers are drop-in compati
   `seq_len` window each step, like `TransformerLM.generate()` (the educational fast-path
   of carrying state lives in the RNN chapter above).
 
-### Mini Kimi K3 — `src/mini_networks/models/kimi/` (registry: `kimi`)
+### Mini Engram — `src/mini_networks/models/engram/` (registry: `engram`)
 
-A miniature of the Kimi K3 frontier architecture (arXiv 2607.24653) on the same
+A transformer with a memory ahead of attention (after "Conditional Memory via
+Scalable Lookup", arXiv 2601.07372). Every suffix n-gram is hashed to a row of a
+learned table, the rows are gated by the hidden state, and the result joins the
+residual stream before attention runs. It isn't a vector database: the index is a
+fixed O(1) hash, and only the rows learn, by ordinary backprop, at 5x the learning
+rate and with no weight decay. `use_engram=False` is the plain transformer, so the
+eval_loss column says what the memory is worth. The paper reports no char-level
+results, and a character n-gram is a much weaker fact than a multi-token entity, so
+expect a modest gain at this scale. `gate_open` reports how much the model uses it.
+
+### Mini looped transformer — `src/mini_networks/models/looped_transformer/` (registry: `looped_transformer`)
+
+One weight-tied block run for several passes, re-injecting the input each time
+(after Ouro/LoopLM, arXiv 2510.25741): half the blocks of `transformer`, twice its
+effective depth. A loss on every pass makes an early pass a real answer, and
+`eval_loss_loop_k` shows what each extra pass through the same weights adds. No
+learned exit gate and no prelude or coda stacks.
+
+### Mini delta attention — `src/mini_networks/models/delta_attention/` (registry: `delta_attention`)
+
+A miniature of a frontier architecture (after the Kimi K3 technical report, arXiv 2607.24653) on the same
 char-level corpus, so its `eval_loss` lands in the same column as `transformer`
-/ `moe` / `mamba`. Four ideas, each ablatable from `KimiConfig`:
+/ `moe` / `mamba`. Four ideas, each ablatable from `DeltaAttentionConfig`:
 
-- **KDA (Kimi Delta Attention)**: linear-time delta-rule recurrence
+- **delta (delta attention)**: linear-time delta-rule recurrence
   `S_t = (I − β k kᵀ) Diag(α) S_{t−1} + β k vᵀ` with a **bounded** per-channel
-  decay `α = exp(g_min · σ(e^A z))` — K3's fix for the overflow that unbounded
-  decays cause in chunked kernels. Hybridized **3 KDA : 1 gated full attention**
+  decay `α = exp(g_min · σ(e^A z))` — the paper's fix for the overflow that unbounded
+  decays cause in chunked kernels. Hybridized **3 delta : 1 gated full attention**
   per block, plus a final always-global layer. Fully **NoPE**: no positional
-  embeddings anywhere; the KDA short-convs + decay carry position.
+  embeddings anywhere; the delta short-convs + decay carry position.
 - **Block Attention Residuals**: instead of one accumulated residual stream,
   each layer softmax-attends (per-layer learnable pseudo-query) over
   [embedding, previous block sums, running partial sum] — attention over
@@ -89,15 +109,15 @@ char-level corpus, so its `eval_loss` lands in the same column as `transformer`
   (`W_down → experts → RMSNorm → W_up`), 2 full-width shared experts, and
   **SiTU-GLU** — SwiGLU with both factors softcapped (`β₁=4`, `β₂=25`), so
   coincident large activations can't blow up. Aux-loss-free balancing: a
-  non-learned per-expert bias nudged by a sign rule (K3's Quantile Balancing
+  non-learned per-expert bias nudged by a sign rule (the paper's Quantile Balancing
   is the distributed-scale version of this idea). First layer's FFN is dense
   (paper Table 1: 1 dense layer). One **MTP** layer predicts token t+2 through
   the aux-loss channel.
 
-### Mini DeepSeek V4 — `src/mini_networks/models/deepseek/` (registry: `deepseek`)
+### Mini compressed attention — `src/mini_networks/models/compressed_attention/` (registry: `compressed_attention`)
 
-The contrasting answer (arXiv 2606.19348): where K3 makes attention *linear*,
-V4 keeps attention but **compresses the KV cache along the sequence**:
+The contrasting answer (after the DeepSeek V4 technical report, arXiv 2606.19348):
+where delta attention makes attention *linear*, this keeps attention but **compresses the KV cache along the sequence**:
 
 - **CSA (Compressed Sparse Attention)**: pool every `m=4` tokens into one KV
   entry (softmax-weighted with learned position biases), score entries with a
@@ -112,10 +132,10 @@ V4 keeps attention but **compresses the KV cache along the sequence**:
   widened to `n_hc×d` and mixed per **sublayer** by dynamic A/B/C maps where B
   is projected **doubly stochastic** via Sinkhorn — non-expansive mixing, so
   deep stacks stay stable (`X_{l+1} = B X_l + C F(A X_l)`).
-- **DeepSeekMoE**: fine-grained routed + shared experts, `sqrt(softplus)`
+- **fine-grained MoE**: fine-grained routed + shared experts, `sqrt(softplus)`
   affinity, aux-loss-free bias balancing plus a slight sequence-wise balance
   loss; the **first block's FFN is hash-routed** by token id. One **MTP** layer
-  predicts t+2, like the real V4.
+  predicts t+2, like the paper.
 
 The pair is the curriculum payload: two frontier labs, three shared problems
 (attention cost, residual bottleneck, sparse FFN), two different answers each.
@@ -151,14 +171,16 @@ threshold on char-level text: transformer ≤ 2.6 (M) / 2.0 (L); rnn and mamba �
 uv run python main.py train --model transformer --fast_demo
 uv run python main.py train --model rnn --fast_demo
 uv run python main.py train --model mamba --fast_demo
-uv run python main.py train --model kimi --fast_demo
-uv run python main.py train --model deepseek --fast_demo
+uv run python main.py train --model delta_attention --fast_demo
+uv run python main.py train --model engram --fast_demo
+uv run python main.py train --model looped_transformer --fast_demo
+uv run python main.py train --model compressed_attention --fast_demo
 uv run python main.py train --model text_diffusion --fast_demo
 ```
 
 ## Latest results
 
-<!-- results:start items=rnn,transformer,mamba,kimi,deepseek,text_diffusion -->
+<!-- results:start items=rnn,transformer,mamba,engram,looped_transformer,delta_attention,compressed_attention,text_diffusion -->
 
 _Latest sweep: tier S on cpu_
 

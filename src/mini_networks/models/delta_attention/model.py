@@ -1,36 +1,36 @@
-"""Mini Kimi K3: hybrid linear/global attention LM with LatentMoE FFNs.
+"""Mini delta attention: hybrid linear/global attention LM with LatentMoE FFNs.
 
-Key idea (Kimi K3 technical report, arXiv 2607.24653): scale information flow
-along three axes at once — sequence (Kimi Delta Attention, a linear-time
+Key idea (after the Kimi K3 technical report, arXiv 2607.24653): scale information flow
+along three axes at once — sequence (delta attention, a linear-time
 delta-rule recurrence, hybridized 3:1 with gated full attention), depth
 (Attention Residuals: each layer *attends* over previous block outputs instead
 of summing one residual stream), and width (Stable LatentMoE: routed experts
 that work in a small latent space, activated sparsely per token).
 
-This implementation (defaults): 2 hybrid blocks of [3 KDA + 1 gated full
+This implementation (defaults): 2 hybrid blocks of [3 delta + 1 gated full
 attention] + 1 final global layer, d_model=128, every attention layer paired
 with a Stable LatentMoE FFN (2 shared + top-2 of 8 routed latent experts,
 SiTU-GLU activation, aux-loss-free bias balancing) — except the FIRST layer,
 whose FFN is dense (paper Table 1: 1 dense layer). A Multi-Token Prediction
 module (Table 1: 1 MTP layer) predicts token t+2 as an auxiliary objective.
-No positional embeddings anywhere (NoPE): the KDA short-convs + per-channel
+No positional embeddings anywhere (NoPE): the delta short-convs + per-channel
 decay carry position, the full-attention layers do pure content addressing.
 
 Key equations:
-  KDA recurrence   S_t = (I − β_t k_t k_tᵀ) Diag(α_t) S_{t−1} + β_t k_t v_tᵀ,
+  Delta recurrence S_t = (I − β_t k_t k_tᵀ) Diag(α_t) S_{t−1} + β_t k_t v_tᵀ,
                    o_t = S_tᵀ q_t, with α_t = exp(g_min · σ(e^{A_h} z_t))
                    bounding every retention factor in (e^{g_min}, 1)  (Eq. 5)
-  Output gates     y = W_o [σ(W_g x) ⊙ õ]  on both KDA and full attention
+  Output gates     y = W_o [σ(W_g x) ⊙ õ]  on both delta and full attention
   AttnRes          h_l = Σ_i softmax_i(w_lᵀ RMSNorm(b_i)) · b_i over
                    [embedding, previous block sums, running partial sum]
   SiTU-GLU         (β₁ tanh(W_g x/β₁) · σ(W_g x)) ⊙ β₂ tanh(W_u x/β₂),
                    bounding both GLU factors that SwiGLU leaves unbounded
 
-Deliberately simplified vs the paper: the KDA recurrence is a plain Python
+Deliberately simplified vs the paper: the delta recurrence is a plain Python
 loop over time (the chunkwise/Tensor-Core form and 16-token tiling are
 throughput artifacts at 1T scale — seq_len≤128 here); plain MHA stands in for
-gated MLA (latent-KV compression is DeepSeek's lesson — see models/deepseek);
-load balancing uses the classic sign-rule bias update (K3's Quantile
+gated MLA (latent-KV compression is compressed attention's lesson — see models/compressed_attention);
+load balancing uses the classic sign-rule bias update (the paper's Quantile
 Balancing needs a distributed histogram estimator over million-token batches);
 no Muon, no MTP, no vision pathway, no FP8.
 """
@@ -41,10 +41,11 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from mini_networks.core.blocks.norm import RMSNorm
+from mini_networks.core.blocks.attention import causal_mask
 
 
 class _CausalShortConv(nn.Module):
-    """Depthwise causal Conv1d over time — the ShortConv in KDA's q/k/v paths."""
+    """Depthwise causal Conv1d over time — the ShortConv in delta's q/k/v paths."""
 
     def __init__(self, channels: int, kernel: int):
         super().__init__()
@@ -55,8 +56,8 @@ class _CausalShortConv(nn.Module):
         return self.conv(x.transpose(1, 2))[:, :, :T].transpose(1, 2)
 
 
-class KDALayer(nn.Module):
-    """Kimi Delta Attention: delta-rule recurrence with bounded channel-wise decay."""
+class DeltaAttentionLayer(nn.Module):
+    """Delta attention: delta-rule recurrence with bounded channel-wise decay."""
 
     def __init__(
         self,
@@ -127,8 +128,8 @@ class KDALayer(nn.Module):
 class GatedAttention(nn.Module):
     """Causal full attention with NoPE and a full-rank sigmoid output gate (Eq. 7).
 
-    Stands in for K3's gated MLA: global content addressing between KDA layers;
-    the latent KV compression itself is demonstrated in models/deepseek.
+    Stands in for the paper's gated MLA: global content addressing between delta layers;
+    the latent KV compression itself is demonstrated in models/compressed_attention.
     """
 
     def __init__(self, d_model: int, n_heads: int, dropout: float):
@@ -139,7 +140,7 @@ class GatedAttention(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         T = x.shape[1]
-        mask = nn.Transformer.generate_square_subsequent_mask(T, device=x.device)
+        mask = causal_mask(T, x.device)
         o, _ = self.attn(x, x, x, attn_mask=mask, is_causal=True)
         return self.w_o(torch.sigmoid(self.w_gate(x)) * o)
 
@@ -289,7 +290,7 @@ class MTPModule(nn.Module):
         return self.norm2(x + self.ffn(x))
 
 
-class _KimiSublayers(nn.Module):
+class _DeltaSublayers(nn.Module):
     """One attention layer + its paired LatentMoE FFN, post-LN like the repo's blocks."""
 
     def __init__(self, attn: nn.Module, ffn: nn.Module, d_model: int, dropout: float):
@@ -307,8 +308,8 @@ class _KimiSublayers(nn.Module):
         return x, aux
 
 
-class KimiLM(nn.Module):
-    """Mini Kimi K3 language model."""
+class DeltaAttentionLM(nn.Module):
+    """Mini delta attention language model."""
 
     def __init__(
         self,
@@ -319,10 +320,10 @@ class KimiLM(nn.Module):
         d_ff: int = 256,
         seq_len: int = 128,
         dropout: float = 0.1,
-        kda_per_block: int = 3,
-        kda_g_min: float = -5.0,
-        kda_conv_kernel: int = 3,
-        kda_decay_rank: int = 16,
+        delta_per_block: int = 3,
+        delta_g_min: float = -5.0,
+        delta_conv_kernel: int = 3,
+        delta_decay_rank: int = 16,
         use_attn_res: bool = True,
         attn_res_block_size: int = 4,
         latent_dim: int = 64,
@@ -341,11 +342,11 @@ class KimiLM(nn.Module):
         self.block_size = attn_res_block_size
         self.mtp_weight = mtp_weight
 
-        hybrid = kda_per_block + 1  # e.g. KDA,KDA,KDA,GatedAttention
+        hybrid = delta_per_block + 1  # e.g. delta,delta,delta,GatedAttention
 
         def make_attn(i: int) -> nn.Module:
-            if i % hybrid < kda_per_block:
-                return KDALayer(d_model, n_heads, kda_g_min, kda_conv_kernel, kda_decay_rank)
+            if i % hybrid < delta_per_block:
+                return DeltaAttentionLayer(d_model, n_heads, delta_g_min, delta_conv_kernel, delta_decay_rank)
             return GatedAttention(d_model, n_heads, dropout)
 
         def make_ffn(i: int) -> nn.Module:
@@ -359,7 +360,7 @@ class KimiLM(nn.Module):
         attns = [make_attn(i) for i in range(n_layers)]
         attns.append(GatedAttention(d_model, n_heads, dropout))  # final layer is always global
         self.layers = nn.ModuleList(
-            [_KimiSublayers(a, make_ffn(i), d_model, dropout) for i, a in enumerate(attns)]
+            [_DeltaSublayers(a, make_ffn(i), d_model, dropout) for i, a in enumerate(attns)]
         )
         self.mtp = MTPModule(d_model, n_heads, dropout, situ_beta1, situ_beta2)
         # one pseudo-query per layer + one for the final aggregation

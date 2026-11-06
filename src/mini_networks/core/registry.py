@@ -23,8 +23,10 @@ MODEL_NAMES: list[str] = [
     "transformer",
     "moe",
     "mamba",
-    "kimi",
-    "deepseek",
+    "delta_attention",
+    "compressed_attention",
+    "engram",
+    "looped_transformer",
     "grokking",
     "text_diffusion",
     "rpp_classifier",
@@ -101,10 +103,14 @@ def get_model_registry() -> dict:
     from mini_networks.models.nerf.scene import make_nerf_dataloader
     from mini_networks.models.alphazero.config import AlphaZeroConfig
     from mini_networks.models.alphazero.trainer import AlphaZeroTrainer, make_alphazero_dataloader
-    from mini_networks.models.kimi.config import KimiConfig
-    from mini_networks.models.kimi.trainer import KimiTrainer
-    from mini_networks.models.deepseek.config import DeepseekConfig
-    from mini_networks.models.deepseek.trainer import DeepseekTrainer
+    from mini_networks.models.delta_attention.config import DeltaAttentionConfig
+    from mini_networks.models.delta_attention.trainer import DeltaAttentionTrainer
+    from mini_networks.models.compressed_attention.config import CompressedAttentionConfig
+    from mini_networks.models.compressed_attention.trainer import CompressedAttentionTrainer
+    from mini_networks.models.engram.config import EngramConfig
+    from mini_networks.models.engram.trainer import EngramTrainer
+    from mini_networks.models.looped_transformer.config import LoopedTransformerConfig
+    from mini_networks.models.looped_transformer.trainer import LoopedTransformerTrainer
     from mini_networks.models.dpo.config import DPOConfig
     from mini_networks.models.dpo.trainer import DPOTrainer, make_dpo_dataloader
     from mini_networks.models.vae.config import VAEConfig
@@ -177,8 +183,10 @@ def get_model_registry() -> dict:
         "transformer": (TransformerConfig, TransformerTrainer, make_transformer_dataloader),
         "moe": (MoEConfig, TransformerTrainer, make_transformer_dataloader),
         "mamba": (MambaConfig, MambaTrainer, make_mamba_dataloader),
-        "kimi": (KimiConfig, KimiTrainer, make_transformer_dataloader),
-        "deepseek": (DeepseekConfig, DeepseekTrainer, make_transformer_dataloader),
+        "delta_attention": (DeltaAttentionConfig, DeltaAttentionTrainer, make_transformer_dataloader),
+        "compressed_attention": (CompressedAttentionConfig, CompressedAttentionTrainer, make_transformer_dataloader),
+        "engram": (EngramConfig, EngramTrainer, make_transformer_dataloader),
+        "looped_transformer": (LoopedTransformerConfig, LoopedTransformerTrainer, make_transformer_dataloader),
         "grokking": (GrokkingConfig, GrokkingTrainer, make_grokking_dataloader),
         "text_diffusion": (TextDiffusionConfig, TextDiffusionTrainer, make_transformer_dataloader),
         "rpp_classifier": (RPPClassifierConfig, RPPClassifierTrainer, make_rpp_classifier_dataloader),

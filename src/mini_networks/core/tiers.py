@@ -45,8 +45,10 @@ MODEL_OVERRIDES: dict[str, dict[str, dict[str, int | None]]] = {
     "transformer": {"M": {"epochs": 15}},
     "moe": {"M": {"epochs": 15}},
     "mamba": {"M": {"epochs": 15}},
-    "kimi": {"M": {"epochs": 15}},
-    "deepseek": {"M": {"epochs": 15}},
+    "delta_attention": {"M": {"epochs": 15}},
+    "compressed_attention": {"M": {"epochs": 15}},
+    "engram": {"M": {"epochs": 15}},
+    "looped_transformer": {"M": {"epochs": 15}},
     "text_diffusion": {"M": {"epochs": 15}},
     # gnn: one epoch == ONE full-batch step on the length-1 graph dataset (the
     # M default of 5 epochs would be 5 gradient steps); each step is a sub-ms
