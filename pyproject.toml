@@ -8,14 +8,17 @@ version = "0.1.0"
 description = "Unified educational ML package: CLIP, Diffusion, Transformer, Segmentation, Detection"
 requires-python = ">=3.10"
 dependencies = [
-    "torch>=2.1.0,<2.3.0",
-    "torchvision>=0.16.0,<0.18.0",
+    "torch>=2.1.0,<2.3.0 ; sys_platform != 'darwin' or platform_machine != 'arm64'",
+    "torch>=2.5.0 ; sys_platform == 'darwin' and platform_machine == 'arm64'",  # Apple GPU: 2.15 trains 2-5x faster than 2.2 and fixes MPS crashes
+    "torchvision>=0.16.0,<0.18.0 ; sys_platform != 'darwin' or platform_machine != 'arm64'",
+    "torchvision>=0.20.0 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "fastapi>=0.110.0",
     "uvicorn[standard]>=0.27.0",
     "pydantic>=2.6.0",
     "pydantic-settings>=2.2.0",
     "einops>=0.7.0",
-    "numpy>=1.24.0,<2.0.0",
+    "numpy>=1.24.0,<2.0.0 ; sys_platform != 'darwin' or platform_machine != 'arm64'",
+    "numpy>=1.26.0 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "pyyaml>=6.0.1",
     "python-multipart>=0.0.9",
     "rich>=13.0.0",
