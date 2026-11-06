@@ -2,7 +2,7 @@
 
 > **021-bootcamp dependency**: `mini-networks` is used as an editable uv dependency in `005-products/021-bootcamp/` (phases 3, 6). Weeks 6, 7, and 13 import directly from `mini_networks.ch0X` for lab exercises. Do not break the public API of existing chapter modules.
 
-Educational ML lab: 44 models and 22 cross-model compositions sharing one
+Educational ML lab: 46 models and 22 cross-model compositions sharing one
 runtime contract, one data registry, one logging format, and one quality gate.
 Owner-facing reference lab with a graphical **playground** (Observatory).
 Nano S-tier runs locally (CPU) for the gate/dev; **M/L training runs on GCP
@@ -42,8 +42,10 @@ core/
                      metric (MN_MLFLOW_REGISTER=1; never fails a run)
   diffusion/sampling.py  shared DDPM sample_loop (guidance + callbacks)
 models/<name>/       config.py + model.py + trainer.py per model
-                     (kimi + deepseek are mini frontier LMs — arXiv 2607.24653 /
-                     2606.19348 — on the transformer text lineage; see docs/06)
+                     (delta_attention + compressed_attention are mini frontier LMs, after arXiv
+                     2607.24653 / 2606.19348; engram + looped_transformer add an n-gram memory
+                     and weight-tied recurrence, after arXiv 2601.07372 / 2510.25741 — all on the
+                     transformer text lineage; see docs/06)
 compositions/        multi-model pipelines (each exposes train/sample or compare)
 web/                 read-layer: metrics.py (pivot) + sources.py (Local/MLflow/
                      Composite RunSource) + model_catalog.py — reader of the contract
@@ -316,6 +318,8 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
 
 - `uv sync` / `uv sync --dev` — install
 - `make test` — fast suite (slow marker deselected via addopts)
+- `make train-nano`, `make train-calibrate`, then `make train` — local training of the 28 picked models (`PICKED` in `scripts/train_loop.py`; `--models all|a,b` for others), quickest first, slow ones last, with a live terminal panel (`--help` for `--tier`/`--rounds`/`--steps`/`--from-latest`). `make train` caps each round at 2,000 batches (a full pass for MNIST; uncapped text models take days) and keeps the Mac awake with `caffeinate` (the lid still has to stay open). One normalized line per round for every model; inference for all of them at the end, each with its quality score and a small picture. `--nano` = M budget, 2 rounds of 20 batches, to see the outputs. `--calibrate` = 2 short rounds per model on GPU and CPU, an estimate table (M budget, capped, uncapped) in `runs/training/calibration.json`, and each model's faster device from then on; re-timing a few models keeps the rest. Training runs in a worker process: a GPU driver abort costs that model, not the session (`progress.json`). One folder per session: `runs/training/<stamp>/{session.log,rounds.jsonl,settings.json,progress.json,<model>/{metrics.jsonl,config.yaml,artifacts/,inference/}}` (`runs/training/latest` points at the newest; `/web` lists these runs by model and skips `-nano` and `-calibration` sessions; champions are untouched)
+- `make mlflow` — the run archive as a Docker service (`infra/compose/docker-compose.yml`, needs colima running) at http://127.0.0.1:5001; `make mlflow-down`, `make mlflow-logs`. Data lives in `runs/mlflow/`. `make train` starts it, and real `train_loop.py` sessions log params, curves, weights and inference pictures to it over localhost (nano and calibration stay out, `--no-archive` opts out, setting `MN_MLFLOW_TRACKING_URI` logs to that tracker instead; if the service is down or dies mid-run the session carries on file-only). Training itself stays native: a Linux container can't reach Apple's GPU (CPU only: about 45 h vs 3.3 h). This is a deliberate exception to the workspace's no-local-containers rule, at the owner's request. `make mlflow-pull` copies the old cloud runs into the experiment `cloud history` (`scripts/mlflow_pull.py`: params, tags and curves, no checkpoints; read-only on the tracker, safe to rerun)
 - `make validate-s` — full S-tier check sweep (what CI runs)
 - `python main.py train --model <name> --fast_demo` — one nano training
 - `python main.py sweep --check --fast_demo --models clip,gan --skip-compositions` — targeted gate
@@ -358,7 +362,7 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
 
 ## Conventions
 
-- Python 3.11, uv-managed, torch pinned `>=2.1,<2.3` + numpy `<2` (old x86_64 mac)
+- Python 3.11, uv-managed. torch: Apple Silicon `>=2.5` (2.15 locked, 2-5x faster on the GPU than 2.2 and fixes MPS crashes); everywhere else `>=2.1,<2.3` + numpy `<2` (CI and the cloud images), so code must run on both
 - `from __future__ import annotations` everywhere; argparse only; stdlib logging
   (`log = logging.getLogger(__name__)` — `logger` is reserved for the metrics Logger
   parameter in trainers)
@@ -367,8 +371,12 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
   (`tests/conftest.py::dataset_or_skip`)
 - `legacy/` is reference-only; its datasets/venvs are untracked (history was
   rewritten 2026-06-12 to purge binaries — do not re-add binary data to git)
-- The owner's machine is slow: locally run only targeted tests and single
-  S-tier (nano) runs; full sweeps belong to CI (S) or the cloud sweep job (M/L).
+- Local machine since 2026-10-24: M5 Mac (arm64, MPS). Local training is on (`make train`); full sweeps still
+  belong to CI (S) or the cloud sweep job (M/L). MPS limits, all handled in code: attention dropout needs
+  `core/blocks/attention.py::EncoderLayer`, not `nn.TransformerEncoderLayer` (torch 2.15: the stock layer's path refuses
+  dropout; `image_captioning`'s decoder layer still needs the same treatment before it trains on MPS); `causal_mask`, a
+  boolean mask, replaces -inf float masks (NaN on torch 2.2; `vlm` and `image_captioning` still build them); `stft_mag` computes on CPU; adaptive pooling needs divisible
+  sizes (`models/detection::_AdaptivePool4`).
 
 ## Working state
 
@@ -376,11 +384,14 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
   on the 35-model era; thresholds carry evidence comments from the triage
   rounds; all era champions registered as `mini-<model>` Production and served
   locally via `pull-champions` + the `/infer` fallback.
-- Zoo since grown to **44 models + 22 compositions**: models 36–44 (kimi,
-  deepseek, grokking, text_diffusion, rpp_classifier, gnn, sam, nerf,
+- Zoo since grown to **46 models + 22 compositions**: models 36–44 (delta_attention,
+  compressed_attention, grokking, text_diffusion, rpp_classifier, gnn, sam, nerf,
   alphazero) and compositions 20–22 (mode_connect, double_descent, vlm) landed
   with S-tier gates only — their evalspec bars are marked PROVISIONAL until a
   cloud M sweep validates them.
+- `engram` and `looped_transformer` (2026-11-06) train and report through the API but stay off the maps
+  (`core/taxonomy.py::NOT_ON_THE_MAPS`, filtered from `/web/taxonomy`) until they get a castle, station and diagram:
+  every design's layout is drafted model by model.
 - **Cloud pause (since 2026-07-31): no Cloud Run dispatch — train or sweep —
   without an explicit ask.** Validate changes via local S-tier micro runs.
 - Taxonomy DAG shipped (16 atoms / 28 derived / 21 composed, `core/taxonomy.py`,

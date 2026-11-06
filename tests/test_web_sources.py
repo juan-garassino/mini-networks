@@ -85,3 +85,16 @@ def test_local_mlflow_parity(monkeypatch, tmp_path):
     local_series = {s.key: s.points for s in local.series}
     remote_series = {s.key: s.points for s in remote.series}
     assert local_series == remote_series == {"loss": [(0, 1.5), (1, 0.8)]}
+
+
+def test_training_sessions_list_by_model_without_shortcut_or_nano(tmp_path):
+    """scripts/train_loop.py keeps a session in one folder: runs/training/<stamp>/<model>/."""
+    from mini_networks.web.sources import LocalRunsSource
+
+    for session in ("20261106-120000", "20261106-110000-nano"):
+        run = tmp_path / "training" / session / "gan"
+        run.mkdir(parents=True)
+        (run / "metrics.jsonl").write_text('{"step": 0, "key": "loss", "value": 1.0}\n')
+    (tmp_path / "training" / "latest").symlink_to("20261106-120000")
+    runs = LocalRunsSource(str(tmp_path)).list_runs()
+    assert [(r.id, r.model) for r in runs] == [("training/20261106-120000/gan", "gan")]

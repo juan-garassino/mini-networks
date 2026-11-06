@@ -1,4 +1,4 @@
-.PHONY: help install install-dev test test-ci clean list validate-s validate-m validate-l validate-models-s validate-compositions-s playground playground-dev playground-ports playground-install lab-shoot lab-board
+.PHONY: help install install-dev test test-ci clean list validate-s validate-m validate-l validate-models-s validate-compositions-s train train-nano train-calibrate playground playground-dev playground-ports playground-install lab-shoot lab-board mlflow mlflow-down mlflow-logs mlflow-pull
 
 UV_RUN = uv run
 PYTHON ?= $(UV_RUN) python
@@ -54,6 +54,33 @@ playground-install:
 
 playground:
 	cd playground && npm run build   # → playground/out, served by `python main.py serve`
+
+COMPOSE := infra/compose/docker-compose.yml
+AWAKE := $(shell command -v caffeinate >/dev/null && echo caffeinate -ims)  # macOS: don't sleep mid-train (the lid still has to stay open)
+
+train:
+	@$(MAKE) --no-print-directory mlflow || echo "No MLflow archive this session (is colima running?). Training goes on."
+	$(AWAKE) $(UV_RUN) python scripts/train_loop.py --steps 2000  # the 28 picked models, quickest first; text models capped at 2,000 batches a round
+
+train-nano:
+	$(UV_RUN) python scripts/train_loop.py --nano  # the 28 picked models' logs and outputs, in a few minutes
+
+train-calibrate:
+	$(AWAKE) $(UV_RUN) python scripts/train_loop.py --calibrate  # time every model on GPU and CPU, estimate the full train
+
+mlflow:
+	@mkdir -p runs/mlflow
+	docker compose -f $(COMPOSE) up -d --wait mlflow
+	@echo "The run archive is at http://127.0.0.1:5001"
+
+mlflow-down:
+	docker compose -f $(COMPOSE) stop mlflow  # the history stays in runs/mlflow
+
+mlflow-logs:
+	docker compose -f $(COMPOSE) logs -f mlflow
+
+mlflow-pull:
+	$(UV_RUN) python scripts/mlflow_pull.py  # copy the old cloud runs into the archive; read-only on the tracker
 
 playground-dev:
 	# :3000, hot reload; bound to the LAN so the owner's phone can open it too
