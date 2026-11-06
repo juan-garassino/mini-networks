@@ -32,6 +32,15 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+class _AdaptivePool4(nn.Module):
+    """AdaptiveAvgPool2d(4), which MPS refuses here: its 14x14 input isn't divisible by 4."""
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.device.type == "mps":
+            return F.adaptive_avg_pool2d(x.cpu(), 4).to(x.device)
+        return F.adaptive_avg_pool2d(x, 4)
+
+
 class DigitDetector(nn.Module):
     """
     Dual-head CNN on 56x56 grayscale canvas.
@@ -46,7 +55,7 @@ class DigitDetector(nn.Module):
             nn.Conv2d(32, 64, 3, padding=1), nn.ReLU(),
             nn.MaxPool2d(2),
             nn.Conv2d(64, 128, 3, padding=1), nn.ReLU(),
-            nn.AdaptiveAvgPool2d(4),
+            _AdaptivePool4(),
             nn.Flatten(),  # 128 * 4 * 4 = 2048
         )
         self.cls_head = nn.Sequential(

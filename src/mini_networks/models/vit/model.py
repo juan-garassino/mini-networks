@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+from mini_networks.core.blocks.attention import EncoderLayer
 
 
 class MiniViT(nn.Module):
@@ -51,7 +52,7 @@ class MiniViT(nn.Module):
         self.cls_token = nn.Parameter(torch.zeros(1, 1, d_model))
         self.pos_embed = nn.Parameter(torch.zeros(1, n_patches + 1, d_model))
 
-        encoder_layer = nn.TransformerEncoderLayer(
+        encoder_layer = EncoderLayer(
             d_model=d_model,
             nhead=n_heads,
             dim_feedforward=mlp_dim,

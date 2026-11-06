@@ -28,6 +28,7 @@ import torch
 import torch.nn as nn
 
 from mini_networks.core.blocks.mlp import MLP
+from mini_networks.core.blocks.attention import EncoderLayer
 
 
 class TabularMLP(nn.Module):
@@ -54,7 +55,7 @@ class TabularTransformer(nn.Module):
     def __init__(self, n_features: int = 4, n_classes: int = 3, d_model: int = 64, n_heads: int = 4):
         super().__init__()
         self.proj = nn.Linear(1, d_model)
-        encoder_layer = nn.TransformerEncoderLayer(
+        encoder_layer = EncoderLayer(
             d_model=d_model,
             nhead=n_heads,
             dim_feedforward=d_model * 4,

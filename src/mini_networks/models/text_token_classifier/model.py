@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+from mini_networks.core.blocks.attention import EncoderLayer
 
 
 class TokenClassifier(nn.Module):
@@ -34,7 +35,7 @@ class TokenClassifier(nn.Module):
         super().__init__()
         self.token = nn.Embedding(vocab_size, d_model)
         self.pos = nn.Embedding(seq_len, d_model)
-        encoder_layer = nn.TransformerEncoderLayer(
+        encoder_layer = EncoderLayer(
             d_model=d_model,
             nhead=n_heads,
             dim_feedforward=d_model * 4,
