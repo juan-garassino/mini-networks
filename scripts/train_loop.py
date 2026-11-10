@@ -9,13 +9,13 @@
 
 Every model prints the same one-line report per round, whatever its trainer logs. When all
 models have trained, inference runs for all of them: its quality against the gate's bar on
-data it never saw, and a small picture or sample of what it makes.
+data it never saw, and a strip of pictures or a sample of what it makes.
 
 Everything one session produces lives in one folder (runs/training/latest points at the
 newest; champions in runs/champions/ are never touched):
 
     runs/training/<timestamp>/
-      session.log  rounds.jsonl  settings.json  [session.svg with --svg]
+      session.log  rounds.jsonl  settings.json  session.svg (the terminal, as you saw it)  prints/
       <model>/  metrics.jsonl  config.yaml  artifacts/  inference/
 
 Trainers are not modified. Each <model>/ is a normal run, so the playground reads it. Live
@@ -30,6 +30,7 @@ import json
 import logging
 import math
 import random
+import re
 import os
 import shutil
 import signal
@@ -39,7 +40,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
-from itertools import islice
+from itertools import islice, zip_longest
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -73,7 +74,7 @@ PRIMARY = ("loss", "ppo_loss", "grpo_loss", "dpo_loss", "finetune_loss", "pretra
 NOT_METRICS = {"epoch", "stage", "step", "n_pairs", "epsilon"}
 
 METRIC_WORDS = {
-    "judge_score": "a classifier's belief in its samples, times how many of the 10 digits appear",
+    "judge_score": "a classifier's belief in its samples x digits it covers",
     "eval_loss": "error on data it never saw",
     "accuracy": "share it gets right on data it never saw",
     "eval_accuracy": "share it gets right on data it never saw",
@@ -81,7 +82,8 @@ METRIC_WORDS = {
     "success_rate": "share of episodes it wins",
     "psnr": "image fidelity in decibels",
 }
-CHARACTER_MODELS = {"transformer", "moe", "mamba", "delta_attention", "compressed_attention", "rnn", "rag", "rlhf", "grpo", "dpo", "text_seq2seq"}
+CHARACTER_MODELS = {"transformer", "moe", "mamba", "delta_attention", "compressed_attention", "rnn", "rag", "rlhf", "grpo", "dpo", "text_seq2seq", "engram", "looped_transformer"}
+TEXT_CARDS = CHARACTER_MODELS | {"text_diffusion", "grokking", "alphazero"}  # no picture: they fill the card with text
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -147,12 +149,28 @@ def estimate_seconds(rate: float | None, batches_per_epoch: int, epochs: int, ru
 
 
 # what `make train` trains: the models where more budget has something to show. `--models all` is the whole zoo.
+# models whose output is a picture: they train first, and show how a sample improves round by round
+PICTURE_MODELS = ("unet_ae", "segmentation", "detection", "vae", "pixelcnn", "gan", "diffusion", "sam", "nerf", "simclr", "vision_embed", "clip", "dino")
+# text models whose rounds are real passes: their writing is captured round by round too
+WRITING_MODELS = ("transformer", "moe", "mamba", "rnn", "text_diffusion", "engram", "looped_transformer", "compressed_attention", "delta_attention")
 PICKED = (
-    "diffusion", "gan", "vae", "pixelcnn", "dino", "simclr", "clip", "segmentation", "sam", "nerf",
+    *PICTURE_MODELS,
     "transformer", "moe", "mamba", "rnn", "text_diffusion", "engram", "looped_transformer",
     "compressed_attention", "delta_attention", "grokking", "gnn", "alphazero",
     "rl_maze", "reinforce", "rlhf", "grpo", "dpo", "lora",
 )
+TILE_PX = 16  # 8 text rows of half-blocks
+FIT_MAX_PX = 28  # MNIST's own size: larger only blurs
+CARD_TILES = 4
+CARD_WIDTH = CARD_TILES * TILE_PX + CARD_TILES - 1 + 4  # the strip, a space either side, the border
+CARD_ROWS = 14  # the border, 2 rows of score, 8 of picture, 2 of notes
+TEXT_CARD_LINES = 6  # of what a model wrote; a game board or a list of sums can run long
+GRID_PAD = 2  # torchvision make_grid's default padding
+# what a card shows when a model saves more than one sheet, or several that read best interleaved
+CARD_PICTURES = {"vae": ("recon_pairs.png",), "segmentation": ("inputs.png", "masks.png"), "unet_ae": ("inputs.png", "recon.png"), "detection": ("boxes.png",), "nerf": ("turntable.png",)}
+# in a round-by-round strip: which tile of a model's card changes as it learns. Those past the
+# first show their input (tile 0) once, before the rounds
+ROUND_TILE = {"segmentation": 1, "unet_ae": 1, "vae": 1, "sam": 1, "simclr": 1, "vision_embed": 1, "dino": 1}
 OVERNIGHT_STEPS = 2000  # batches per round for `make train`: a full pass of MNIST, but a sane cut of the text models' 34,853
 # models that count their own steps, games or episodes: (config field, its M cap in the trainer)
 OWN_LOOPS = {"grokking": ("n_train_steps", 20_000), "alphazero": ("n_games", 200), "rl_maze": ("n_episodes", 300), "reinforce": ("n_episodes", 300)}
@@ -172,30 +190,135 @@ def ramp_rgb(v: float) -> tuple[int, int, int]:
     return (round(a[0] + (b[0] - a[0]) * k), round(a[1] + (b[1] - a[1]) * k), round(a[2] + (b[2] - a[2]) * k))
 
 
-def thumbnail(path: str | Path, max_cols: int = 96, max_rows: int = 8) -> Text:
-    """A PNG as half-block characters: half size, greyscale drawn in the dusk ramp.
-    Sample grids become one row of whole 14-px digits (a 30-px tile halves to 15 px, and
-    8 text rows hold 16), and tiny images keep their size so they stay readable."""
+def tiles_of(path: str | Path) -> list[Any]:
+    """A saved picture as a list of images: a make_grid sheet splits into its tiles,
+    anything else is one tile. A grid is told by its evenly spaced rows and columns of padding."""
     from PIL import Image
 
     img = Image.open(path).convert("RGB")
-    scale = min(1.0 if img.width < 64 else 0.5, max_cols / img.width)
-    img = img.resize((max(1, round(img.width * scale)), max(2, round(img.height * scale))), Image.BOX)
-    img = img.crop((0, 0, img.width, min(img.height, max_rows * 2)))
+    w, h = img.size
     px = img.load()
+    pad = px[0, 0]
+    for pitch in range(12, min(w, h)):
+        if (w - GRID_PAD) % pitch or (h - GRID_PAD) % pitch:
+            continue
+        lines_x = [x + d for x in range(0, w - 1, pitch) for d in range(GRID_PAD)]
+        lines_y = [y + d for y in range(0, h - 1, pitch) for d in range(GRID_PAD)]
+        if all(px[x, y] == pad for x in lines_x for y in range(h)) and all(px[x, y] == pad for y in lines_y for x in range(w)):
+            return [img.crop((x + GRID_PAD, y + GRID_PAD, x + pitch, y + pitch)) for y in range(0, h - GRID_PAD, pitch) for x in range(0, w - GRID_PAD, pitch)]
+    return [img]
+
+
+def choose_tiles(name: str, pictures: list[Path]) -> list[Any]:
+    """The tiles a model's card shows. Most models save one sheet; some save several, or show best in pairs."""
+    by_name = {p.name: p for p in pictures}
+    wanted = [by_name[n] for n in CARD_PICTURES.get(name, ()) if n in by_name] or pictures[:1]
+    sheets = [tiles_of(p) for p in wanted]
+    return [tile for group in zip_longest(*sheets) for tile in group if tile is not None]
+
+
+def evenly(items: list, count: int) -> list:
+    """At most `count` items spread evenly, always keeping the first and the last."""
+    if len(items) <= count:
+        return items
+    if count == 1:
+        return items[-1:]
+    return [items[round(i * (len(items) - 1) / (count - 1))] for i in range(count)]
+
+
+def filmstrip(tiles: list[Any], count: int = CARD_TILES) -> Text:
+    """Tiles as half-block characters, always the same rectangle: `count` square tiles of
+    TILE_PX on a dark ground, greyscale drawn in the dusk ramp, fewer tiles centred."""
+    from PIL import Image
+
+    width = count * TILE_PX + count - 1
+    sheet = Image.new("RGB", (width, TILE_PX), (0, 0, 0))
+    shown = tiles[:count]
+    used = len(shown) * TILE_PX + len(shown) - 1
+    x = (width - used) // 2
+    for tile in shown:
+        sheet.paste(tile.resize((TILE_PX, TILE_PX), Image.BOX), (x, 0))
+        x += TILE_PX + 1
+    return half_blocks(sheet)
+
+
+def half_blocks(sheet: Any) -> Text:
+    """An image as half-block characters, greyscale drawn in the dusk ramp."""
+    px = sheet.load()
+    width, height = sheet.size
 
     def colour(x: int, y: int) -> tuple[int, int, int]:
         r, g, b = px[x, y]
         return ramp_rgb(r / 255) if abs(r - g) < 6 and abs(g - b) < 6 else (r, g, b)
 
     out = Text(no_wrap=True)
-    for y in range(0, img.height - img.height % 2, 2):
-        for x in range(img.width):
+    for y in range(0, height, 2):
+        for x in range(width):
             t, b = colour(x, y), colour(x, y + 1)
             out.append("▀", style=f"rgb({t[0]},{t[1]},{t[2]}) on rgb({b[0]},{b[1]},{b[2]})")
-        if y + 2 < img.height - img.height % 2:
+        if y + 2 < height:
             out.append("\n")
     return out
+
+
+def slots_across(width: int) -> int:
+    """How many tiles fit a width at the usual size or larger."""
+    return max(1, (width + 1) // (TILE_PX + 1))
+
+
+def fit_strip(tiles: list[Any], width: int, slots: int | None = None, max_px: int = FIT_MAX_PX) -> Text:
+    """Tiles spread over exactly `width` characters, grown to fill it. `slots` sets the tile size,
+    so strips side by side stay level even when one has fewer tiles; those sit centred."""
+    from PIL import Image
+
+    slots = slots or len(tiles)
+    px = max(2, min(max_px, (width - (slots - 1)) // slots))
+    px -= px % 2  # half-blocks draw two pixels per row
+    sheet = Image.new("RGB", (width, px), (0, 0, 0))
+    pitch = min((width - px) / (slots - 1), px * 1.5) if slots > 1 else 0.0  # a few tiles stay together
+    shown = tiles[:slots]
+    start = (width - px - (len(shown) - 1) * pitch) / 2
+    for i, tile in enumerate(shown):
+        sheet.paste(tile.resize((px, px), Image.BOX), (round(start + i * pitch), 0))
+    return half_blocks(sheet)
+
+
+def tidy_line(line: str) -> str:
+    """Summary lines read better without float noise: 0.041666666666666664 is 0.0417."""
+    return re.sub(r"-?\d+\.\d{4,}", lambda m: f"{float(m.group()):.4g}", line)
+
+
+def card_notes(lines: list[str]) -> list[str]:
+    """Numbers before captions: the caption of a picture you're looking at says the least."""
+    keep = [tidy_line(line) for line in lines if line.strip() and not line.startswith("saved") and not line.rstrip().endswith(".png") and "image grid" not in line]
+    return sorted(keep, key=lambda line: ".png:" in line)
+
+
+class Gallery:
+    """Inference cards, one row at a time as they finish, as many across as the terminal fits."""
+
+    def __init__(self, dash: Any):
+        self.dash, self.row = dash, []
+        self.across = max(1, (dash.console.width + 1) // (CARD_WIDTH + 1))
+        self.width = (dash.console.width + 1) // self.across - 1  # cards share the whole terminal
+
+    def add(self, card: Any) -> None:
+        self.row.append(card)
+        if len(self.row) >= self.across:
+            self.flush()
+
+    def full_width(self, card: Any) -> None:
+        self.flush()
+        self.dash.show(card)
+
+    def flush(self) -> None:
+        if self.row:
+            grid = Table.grid(padding=(0, 1))
+            for card in self.row:
+                grid.add_column(width=self.width)
+            grid.add_row(*self.row)
+            self.dash.show(grid)
+            self.row = []
 
 
 class NonFiniteLoss(RuntimeError):
@@ -282,6 +405,8 @@ class Track:
     config: Any = None
     run_dir: str | None = None
     mlflow_run_id: str | None = None
+    round_input: Any = None
+    round_tiles: list = field(default_factory=list)
     finished_training: bool = False
     metric_key: str | None = None
     quality: float | None = None
@@ -320,7 +445,7 @@ class Dashboard:
         self.machine = machine
         self.console = Console()
         # the SVG records only what scrolls, not every redraw of the live panel
-        self.recorder = Console(record=True, file=open(os.devnull, "w"), width=self.console.width, force_terminal=True, color_system="truecolor") if args.svg else None
+        self.recorder = Console(record=True, file=open(os.devnull, "w"), width=self.console.width, force_terminal=True, color_system="truecolor")
         self._file = open(log_path, "a")  # a restart after a crash carries on in the same log
         self.plain = Console(file=self._file, width=170, no_color=True, force_terminal=False)
         self.start = time.perf_counter()
@@ -334,10 +459,15 @@ class Dashboard:
 
     def print(self, renderable: Any, plain: str | None = None) -> None:
         """Scroll something above the live panel; `plain` is its text for session.log."""
+        self.show(renderable)
+        self.log_plain(plain if plain is not None else renderable)
+
+    def show(self, renderable: Any) -> None:
         self.console.print(renderable)
-        if self.recorder is not None:
-            self.recorder.print(renderable)
-        self.plain.print(plain if plain is not None else renderable)
+        self.recorder.print(renderable)
+
+    def log_plain(self, renderable: Any) -> None:
+        self.plain.print(renderable)
         self._file.flush()
 
     def set_note(self, text: str) -> None:
@@ -495,16 +625,60 @@ def snapshot(trainer: Any, logger: Any) -> None:
     """Best-effort weights mid-run, so a stop loses minutes, not hours. Trainers overwrite these."""
     import torch
 
-    model = getattr(trainer, "model", None)
-    if not isinstance(model, torch.nn.Module):
-        return
-    torch.save(model.state_dict(), logger.artifact_path("model.pt"))
+    for attribute, filename in (("model", "model.pt"), ("generator", "generator.pt"), ("discriminator", "discriminator.pt")):
+        model = getattr(trainer, attribute, None)
+        if isinstance(model, torch.nn.Module):
+            torch.save(model.state_dict(), logger.artifact_path(filename))
     ema = getattr(trainer, "ema", None)
     if ema is not None and hasattr(ema, "state_dict"):
         torch.save(ema.state_dict(), logger.artifact_path("model_ema.pt"))
     tokenizer = getattr(trainer, "tokenizer", None)
     if tokenizer is not None and hasattr(tokenizer, "save"):
         tokenizer.save(str(logger.artifact_path("tokenizer.json")))
+
+
+def capture_round(t: Track, trainer: Any, logger: Any, config: Any, fn: Callable, TrainerClass: Any, still_training: bool = True) -> None:
+    """What the model draws right now, on the same sample each round. A copy loaded from a mid-run
+    save does the drawing, and the random state is put back, so training carries on as if nothing
+    happened. Never allowed to stop a training."""
+    import numpy as np
+    import torch
+
+    from mini_networks.colab.showcase import save_model_showcase
+
+    states = (torch.get_rng_state(), random.getstate(), np.random.get_state(), torch.mps.get_rng_state() if torch.backends.mps.is_available() else None)
+    try:
+        if still_training:  # once trained, what's on disk is final: EMA weights, not the live ones
+            snapshot(trainer, logger)
+        artist = TrainerClass()
+        artist.load_checkpoint(config, logger.artifacts_dir)
+        dest = Path(logger.run_dir) / "rounds" / f"r{t.round:03d}"
+        torch.manual_seed(config.seed)
+        save_model_showcase(t.name, artist, config, fn, dest)
+        if t.name not in PICTURE_MODELS:  # its summary.txt has this round's writing
+            return
+        tiles = choose_tiles(t.name, sorted(dest.glob("*.png")))
+        index = ROUND_TILE.get(t.name, 0)
+        if index and t.round_input is None:
+            t.round_input = tiles[0]
+        t.round_tiles.append(tiles[index])
+        del artist
+    except Exception:
+        log.debug("no round picture for %s", t.name, exc_info=True)
+    finally:
+        torch.set_rng_state(states[0])
+        random.setstate(states[1])
+        np.random.set_state(states[2])
+        if states[3] is not None:
+            torch.mps.set_rng_state(states[3])
+
+
+def round_panel(t: Track, console_width: int) -> Panel:
+    inner = console_width - 4
+    lead = [t.round_input] if t.round_input is not None else []
+    tiles = lead + evenly(t.round_tiles, max(1, slots_across(inner) - len(lead)))
+    caption = "The input, then what it makes of it after each round." if lead else "The same sample after each round."
+    return Panel(Text.assemble((caption + "\n", DIM), fit_strip(tiles, inner)), title=f"[bold {LILAC}]{t.name}, round by round[/]", title_align="left", border_style=EDGE, padding=(0, 1), width=console_width)
 
 
 def make_config(t: Track, args: argparse.Namespace, session: Path) -> Any:
@@ -569,6 +743,8 @@ def train_one(t: Track, args: argparse.Namespace, dash: Dashboard, session: Path
     loader = TrackedLoader(fn(config, split="train"), limit=args.steps, on_batch=on_batch)
     t.expected = len(loader) * t.rounds
 
+    finished = {"training": False}  # the last round reports after train() returns, with the final weights saved
+
     def on_round(step: int, raw: dict) -> None:
         metrics = numeric_metrics(raw)
         if not metrics:
@@ -585,8 +761,14 @@ def train_one(t: Track, args: argparse.Namespace, dash: Dashboard, session: Path
         # in metrics.jsonl and rounds.jsonl either way
         if not quiet and ((step + 1 <= t.rounds and t.rounds <= 50) or now - t.last_print >= args.log_every):
             t.last_print = now
-            dash.print(line, plain=line.plain)
-        if now - t.last_save >= args.save_every:
+            whole = line.plain  # session.log keeps every number; the terminal keeps one line per round
+            line.truncate(dash.console.width, overflow="ellipsis")
+            dash.print(line, plain=whole)
+        if not quiet and t.name in (*PICTURE_MODELS, *WRITING_MODELS) and step + 1 <= t.rounds <= 50:
+            dash.set_note("drawing this round's picture" if t.name in PICTURE_MODELS else "writing this round's sample")
+            capture_round(t, trainer, logger, config, fn, TrainerClass, still_training=not finished["training"])
+            t.last_save = time.perf_counter()
+        if now - t.last_save >= args.save_every and not finished["training"]:
             t.last_save = now
             try:
                 snapshot(trainer, logger)
@@ -642,6 +824,7 @@ def train_one(t: Track, args: argparse.Namespace, dash: Dashboard, session: Path
     closed = "FAILED"
     try:
         trainer.train(config, loader, logger)
+        finished["training"] = True
         logger.flush_round()
         if not (logger.run_dir / "config.yaml").exists():  # not every trainer records its config
             logger.log_config(config.model_dump())
@@ -662,7 +845,7 @@ def own_evidence(metrics: dict) -> str:
     """The extra number a model's evaluate reports: what each loop adds, how much the memory is used."""
     loops = [metrics[k] for k in sorted(metrics) if k.startswith("eval_loss_loop_")]
     if loops:
-        return "loss after each pass through the same weights: " + " → ".join(f"{v:.3f}" for v in loops)
+        return "loss per pass, same weights: " + " → ".join(f"{v:.2f}" for v in loops)
     if "gate_open" in metrics:
         return f"memory gate open {metrics['gate_open']:.0%} of the way, on average"
     return ""
@@ -690,7 +873,7 @@ class ChampionJudge:
         return self._loaded
 
 
-def infer_one(t: Track, args: argparse.Namespace, dash: Dashboard, judge: ChampionJudge, events: Any) -> None:
+def infer_one(t: Track, args: argparse.Namespace, dash: Dashboard, judge: ChampionJudge, events: Any, gallery: Gallery) -> None:
     """Load what was saved, measure it on unseen data, show what it makes. All at one size."""
     import torch
 
@@ -748,43 +931,48 @@ def infer_one(t: Track, args: argparse.Namespace, dash: Dashboard, judge: Champi
         attach_results(t.mlflow_run_id, measured, dest, "inference")
 
     verdict = bar_verdict(t.quality, t.bar, t.higher_is_better)
-    head = Text(no_wrap=True, overflow="ellipsis")
+    score = Text(no_wrap=True, overflow="ellipsis")
+    words = ""
     if t.quality is not None:
-        head.append(f"{t.metric_key} {number(t.quality)}", style=f"bold {BUTTER}")
+        score.append(f"{t.metric_key} {number(t.quality)}", style=f"bold {BUTTER}")
         if t.bar is not None:
-            head.append(f"   bar: {'at least' if t.higher_is_better else 'at most'} {t.bar:g}   ", style=DIM)
-            head.append("✓ clears it" if verdict else "not there yet", style=MINT if verdict else ROSE)
+            score.append(f"   {'at least' if t.higher_is_better else 'at most'} {t.bar:g}  ", style=DIM)
+            score.append("✓ clears it" if verdict else "not there yet", style=MINT if verdict else ROSE)
         words = METRIC_WORDS.get(t.metric_key or "", "")
         if t.name in CHARACTER_MODELS and t.metric_key == "eval_loss":
             words = f"like choosing among {math.exp(t.quality):.1f} equally likely characters"
-        head.append(f"   {words}", style=DIM)
     else:
-        head.append("no quality number", style=DIM)
-    if evidence:
-        head.append(f"\n{evidence}", style=DIM)
+        score.append("no quality number", style=DIM)
+    parts: list[Any] = [score, Text(evidence or words, style=DIM, no_wrap=True, overflow="ellipsis")]
 
-    parts: list[Any] = [head]
-    plain = [f"{t.name}: {head.plain}"]
-    width = min(args.picture_cols, max(24, dash.console.width - 6))
+    summary = dest / "summary.txt"
+    notes = card_notes(summary.read_text().splitlines()[1:]) if summary.exists() else []
+    plain = [f"{t.name}: {score.plain}", evidence or words]
     pictures = sorted(dest.glob("*.png"))
+    strip = None
     if pictures:
         try:
-            parts.append(thumbnail(pictures[0], max_cols=width, max_rows=args.picture_rows))
+            strip = fit_strip(choose_tiles(t.name, pictures), gallery.width - 4, slots=slots_across(gallery.width - 4))
             plain.append(f"picture: {pictures[0].relative_to(run_dir)}")
         except Exception as exc:
             problems.append(f"picture failed: {exc}")
-    summary = dest / "summary.txt"
-    if summary.exists():
-        lines = [line for line in summary.read_text().splitlines()[1:] if line.strip() and not line.startswith("saved") and not line.rstrip().endswith(".png") and "image grid" not in line]
-        for line in lines[:3]:
-            parts.append(Text(line[: dash.console.width - 8], style=BUTTER, no_wrap=True, overflow="ellipsis"))
-        plain.extend(lines[:3])
+    if strip is not None:
+        parts.append(strip)
+        parts.extend(Text(line, style=BUTTER, no_wrap=True, overflow="ellipsis") for line in notes[:2])
+    else:  # text models fill the same space with what they wrote
+        parts.append(Text("\n".join([line for line in notes if not line.startswith("prompt:")][:TEXT_CARD_LINES]), style=BUTTER))  # generated: repeats the prompt
+    plain.extend(notes[:3])
     for problem in problems:
-        parts.append(Text(problem[:160], style=ROSE))
+        parts.append(Text(problem, style=ROSE, no_wrap=True, overflow="ellipsis"))
         plain.append(problem)
     events.write(json.dumps({"model": t.name, "inference": True, "metric": t.metric_key, "value": t.quality, "bar": t.bar, "cleared": verdict, "problems": problems}) + "\n")
     events.flush()
-    dash.print(Panel(Group(*parts), title=f"[bold {LILAC}]{t.name}[/]", title_align="left", border_style=EDGE, padding=(0, 1), expand=False), plain="\n".join(plain))
+    dash.log_plain("\n".join(line for line in plain if line))
+    title = f"[bold {LILAC}]{t.name}[/]"
+    if strip is not None:
+        gallery.add(Panel(Group(*parts), title=title, title_align="left", border_style=EDGE, padding=(0, 1), width=gallery.width, height=CARD_ROWS - TILE_PX // 2 + len(strip.plain.split("\n"))))
+    else:  # text reads better on one long measure, as tall as it needs
+        gallery.full_width(Panel(Group(*parts), title=title, title_align="left", border_style=EDGE, padding=(0, 1), width=dash.console.width))
     t.status = "done"
     del trainer
     gc.collect()
@@ -896,8 +1084,7 @@ def calibrate(names: list[str], args: argparse.Namespace, dash_factory: Callable
     path = saved
     path.write_text(json.dumps({"measured": datetime.now().isoformat(timespec="seconds"), "total_full_seconds": total_l, "total_m_seconds": total_m, "total_capped_seconds": total_capped, "models": models}, indent=2))
     dash.print(Text(f"Saved to {path}. From now on --device auto picks each model's faster device.", style=DIM))
-    if dash.recorder is not None:
-        dash.recorder.save_svg(str(session / "session.svg"), title="train loop calibration", clear=False)
+    save_terminal(dash, session)
     dash.close()
     return code
 
@@ -925,7 +1112,7 @@ def summary_table(tracks: list[Track]) -> Table:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Train the zoo with a live dashboard; inference for all at the end.", formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--models", default="picked", help="'picked' (the 28 worth a real train), 'all', or a comma-separated list; trained one after another")
+    p.add_argument("--models", default="picked", help="'picked' (the ones worth a real train, pictures first), 'pictures', 'all', or a comma-separated list; trained one after another")
     p.add_argument("--tier", choices=["S", "M", "L"], default="L", help="budget: L is each model's full config, M what its champion got, S one batch")
     p.add_argument("--rounds", type=int, default=None, help="rounds per model (default: the model's own epochs)")
     p.add_argument("--steps", type=int, default=None, help="batches per round for trainers that use the given loader (default: a full pass; 0 also means a full pass)")
@@ -934,22 +1121,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=None, help="learning rate (default: the model's own)")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--from-latest", action="store_true", help="start from the newest real session of each model instead of from scratch")
-    p.add_argument("--nano", action="store_true", help="2 rounds of 20 batches per model on the M tier: see the logs and outputs, no quality bars")
+    p.add_argument("--nano", action="store_true", help="5 rounds of 20 batches per model on the M tier: see the logs and outputs, no quality bars")
     p.add_argument("--calibrate", action="store_true", help="time every model on GPU and CPU and estimate the full train")
     p.add_argument("--time-limit", type=int, default=180, help="calibration: seconds allowed per model per device")
     p.add_argument("--warmup", type=int, default=5, help="steps ignored when measuring speed")
     p.add_argument("--log-every", type=float, default=2.0, help="at least this many seconds between round lines per model")
     p.add_argument("--save-every", type=float, default=60.0, help="seconds between mid-run weight saves")
     p.add_argument("--eval-batches", type=int, default=50, help="held-out batches for the final quality check")
-    p.add_argument("--picture-cols", type=int, default=96, help="width of the inference pictures, in characters")
-    p.add_argument("--picture-rows", type=int, default=8, help="height of the inference pictures, in text rows")
     p.add_argument("--root", default=os.path.join(os.getcwd(), "runs"), help="runs folder; sessions go in <root>/training")
-    p.add_argument("--svg", action="store_true", help="also save the terminal scrollback as session.svg")
     p.add_argument("--no-archive", action="store_true", help="don't log this session to the MLflow archive service")
     p.add_argument("--session", default=None, help=argparse.SUPPRESS)  # set by the supervisor: the worker's session folder
     args = p.parse_args(argv)
     if args.nano:
-        args.rounds, args.steps, args.tier, args.eval_batches = 2, 20, "M", 5
+        args.rounds, args.steps, args.tier, args.eval_batches = args.rounds or 5, args.steps or 20, "M", 5
     args.steps = args.steps or None
     return args
 
@@ -1083,6 +1267,33 @@ def git_version() -> str:
         return "unknown"
 
 
+def save_terminal(dash: Dashboard, session: Path) -> None:
+    """The scrollback as you saw it, colours and pictures included. A restart after a crash keeps both."""
+    path = session / "session.svg"
+    index = 2
+    while path.exists():
+        path = session / f"session-{index}.svg"
+        index += 1
+    dash.recorder.save_svg(str(path), title=f"train loop {session.name}", clear=False)
+
+
+def save_prints(session: Path, tracks: list[Track], dash: Dashboard) -> None:
+    """The designed sheets of this session, into <session>/prints/ and the archive. Never stops a session."""
+    try:
+        from training_prints import draw_session
+
+        with dash.console.status("drawing the prints", spinner="line"):
+            out = draw_session(session)
+        if is_mlflow_enabled():
+            for t in tracks:
+                if t.mlflow_run_id and (out / f"{t.name}.png").exists():
+                    attach_results(t.mlflow_run_id, {}, out / f"{t.name}.png", "prints")
+        dash.print(Text.assemble(("Prints, one sheet per model and the session at a glance:\n", DIM), (str(out), BUTTER)), plain=f"Prints: {out}")
+    except Exception as exc:
+        log.debug("no prints", exc_info=True)
+        dash.print(Text(f"No prints this time ({type(exc).__name__}: {exc}). Try: make prints", style=DIM), plain=f"No prints: {exc}")
+
+
 def use_performance_cores() -> None:
     """Apple Silicon: torch's default of one thread per core also spends efficiency cores, and
     measured slower for it (M5, 6P + 12E: 18 threads lost 20% on small models and 5% on a convnet)."""
@@ -1104,7 +1315,8 @@ def main(argv: list[str] | None = None) -> int:
 
     from mini_networks.core.registry import MODEL_NAMES, get_model_registry
 
-    names = list(MODEL_NAMES) if args.models == "all" else list(PICKED) if args.models == "picked" else [n.strip() for n in args.models.split(",") if n.strip()]
+    groups = {"all": list(MODEL_NAMES), "picked": list(PICKED), "pictures": list(PICTURE_MODELS)}
+    names = groups.get(args.models) or [n.strip() for n in args.models.split(",") if n.strip()]
     unknown = [n for n in names if n not in get_model_registry()]
     if unknown:
         print(f"Unknown model(s): {', '.join(unknown)}", file=sys.stderr)
@@ -1141,8 +1353,8 @@ def main(argv: list[str] | None = None) -> int:
             calibration = {}
     known = calibration.get("models", {})
     estimate_key = "seconds_m" if args.tier == "M" else "seconds_capped" if args.steps == OVERNIGHT_STEPS else "seconds_full"
-    if args.models in ("all", "picked"):  # quickest first, so finished models pile up early
-        names.sort(key=lambda n: math.inf if known.get(n, {}).get(estimate_key) is None else known[n][estimate_key])
+    if args.models in groups:  # pictures first, then quickest first, so finished models pile up early
+        names.sort(key=lambda n: (n not in PICTURE_MODELS, math.inf if known.get(n, {}).get(estimate_key) is None else known[n][estimate_key]))
 
     tracks = [Track(name=n, device=resolve_device(args.device, n, calibration)) for n in names]
     dash = make_dash(tracks)
@@ -1186,9 +1398,13 @@ def main(argv: list[str] | None = None) -> int:
                 t.status, t.error, code = "failed", str(exc), 1
                 log.debug("%s failed", t.name, exc_info=True)
                 dash.print(Panel(Text(traceback.format_exc(limit=3), style=ROSE), title=f"{t.name} failed; moving on", border_style=ROSE), plain=traceback.format_exc())
+            if t.round_tiles:
+                dash.print(round_panel(t, dash.console.width), plain=f"{t.name}: round pictures in {t.name}/rounds/")
             progress.trained(t)
 
         ready = [t for t in tracks if (t.finished_training or (t.run_dir and (Path(t.run_dir) / "artifacts" / "model.pt").exists())) and t.name not in progress.inferred and progress.crashed.get(t.name) != "inference"]
+        ready.sort(key=lambda t: t.name in TEXT_CARDS)  # pictures together, then text
+        gallery = Gallery(dash)
         if ready and not progress.inferred:
             dash.print(Rule(Text("what they can do now", style=f"bold {BUTTER}"), align="left", style=EDGE), plain="--- what they can do now")
         try:
@@ -1197,22 +1413,24 @@ def main(argv: list[str] | None = None) -> int:
                 progress.begin(t.name, "inference")
                 try:
                     crash_for_test(t.name, "inference")
-                    infer_one(t, args, dash, judge, events)
+                    infer_one(t, args, dash, judge, events, gallery)
                 except Exception as exc:
                     log.debug("inference failed for %s", t.name, exc_info=True)
                     dash.print(Text(f"{t.name}: inference failed: {type(exc).__name__}: {exc}", style=ROSE))
                 t.status = final_status
                 progress.inferred_one(t)
+            gallery.flush()
             progress.begin(None, "")
         except KeyboardInterrupt:
+            gallery.flush()
             code = 130
             progress.begin(None, "")
             dash.print(Text("Stopped during inference. All weights are saved.", style=ROSE))
 
     dash.print(summary_table(tracks))
-    if dash.recorder is not None:
-        dash.recorder.save_svg(str(session / "session.svg"), title="train loop", clear=False)
+    save_prints(session, tracks, dash)
     dash.print(Text.assemble(("Everything from this session is in\n", DIM), (f"{session}\n", BUTTER), ("session.log, rounds.jsonl, and a folder per model with its weights, metrics and inference outputs", DIM)))
+    save_terminal(dash, session)
     dash.close()
     return code
 
