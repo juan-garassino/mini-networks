@@ -60,8 +60,10 @@ def attach_results(run_id: str, metrics: dict, artifacts_dir: Path | None = None
         for key, value in metrics.items():
             if _is_number(value):
                 client.log_metric(run_id, f"final_{key}", float(value), step=0)
-        if artifacts_dir is not None and Path(artifacts_dir).exists():
+        if artifacts_dir is not None and Path(artifacts_dir).is_dir():
             client.log_artifacts(run_id, str(artifacts_dir), artifact_path)
+        elif artifacts_dir is not None and Path(artifacts_dir).exists():
+            client.log_artifact(run_id, str(artifacts_dir), artifact_path)
     except Exception as e:
         log.warning("MLflow attach_results failed: %s", e)
 
