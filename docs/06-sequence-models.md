@@ -44,6 +44,17 @@ All three families expose the **same interface** so trainers are drop-in compati
   selected by `TransformerConfig.tokenizer_type` (`"char" | "bpe"`). The trainer saves
   `tokenizer.json` with the checkpoint and `load_checkpoint()` auto-detects which kind
   it is, inferring `vocab_size` from the embedding matrix in the state dict.
+  - **BPE merges stay inside words.** The text is cut into pieces (a word with the
+    space before it, a run of digits, or any other single character) and a merge never
+    joins two pieces, so tokens look like ` de`, ` que`, `ción`. Training counts pairs
+    over the distinct pieces and their frequencies, so it takes seconds, not hours.
+  - **A small corpus wants a small vocabulary.** On 2.1M characters of Spanish, 1,024
+    tokens leaves the typical token a few hundred uses; at 4,096 three quarters of the
+    vocabulary is used under 100 times. 1,024 gives 2.6 characters per token, so the same
+    128-position window reads 2.6 times more text.
+  - **`eval_bpc`** (bits per character) is reported beside `eval_loss` by the
+    transformer-family trainers. `eval_loss` is nats per *token* and cannot be compared
+    across tokenizers; `eval_bpc = eval_loss / (ln 2 × characters per token)` can.
 - **Pluggable FFN** via `TransformerConfig.block_type` (`"standard" | "moe" | "mamba"`),
   built by `_make_ffn()` — every FFN returns `(output, aux_loss)`:
   - **StandardFFN**: Linear → GELU → Linear → Dropout; aux = 0.

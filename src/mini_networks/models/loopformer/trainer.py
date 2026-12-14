@@ -18,6 +18,7 @@ from mini_networks.models.loopformer.model import (
 from mini_networks.models.transformer.trainer import (
     TransformerTrainer,
     make_transformer_dataloader,
+    with_bpc,
 )
 
 make_loopformer_dataloader = make_transformer_dataloader
@@ -93,7 +94,7 @@ class LoopformerTrainer(TransformerTrainer):
         n = max(1, len(dataloader))
         metrics = {f"eval_loss_m{m}": totals[m] / n for m in budgets}
         metrics["eval_loss"] = totals[model.max_loops] / n
-        return metrics
+        return with_bpc(metrics, ds)
 
     def infer(self, config: BaseConfig, inputs: Any) -> Any:
         """Same as the transformer's infer, plus an optional {"loops": M} budget."""

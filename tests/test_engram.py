@@ -195,7 +195,7 @@ class TestTrainer:
             test_dl = make_engram_dataloader(config, "test")
             torch.manual_seed(0)
             metrics = trainer.evaluate(config, test_dl, logger)
-            assert set(metrics) == {"eval_loss", "eval_loss_no_memory", "gate_mean"}
+            assert set(metrics) == {"eval_loss", "eval_bpc", "eval_loss_no_memory", "gate_mean"}
             assert metrics["eval_loss"] != metrics["eval_loss_no_memory"]
             assert 0.0 < metrics["gate_mean"] < 1.0
             assert trainer.model.memory_enabled          # evaluate plugs it back in

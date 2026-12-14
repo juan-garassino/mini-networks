@@ -244,7 +244,7 @@ class TestTrainer:
             metrics = trainer.evaluate(config, test_dl, logger)
             del model.route_switch_rate
             assert plugged and all(plugged)                   # routes are measured with the memory in
-            assert set(metrics) == {"eval_loss", "eval_loss_m1", "eval_loss_m2", "eval_loss_m4",
+            assert set(metrics) == {"eval_loss", "eval_bpc", "eval_loss_m1", "eval_loss_m2", "eval_loss_m4",
                                     "eval_loss_no_memory", "gate_mean", "route_switch_rate"}
             assert metrics["eval_loss"] == metrics["eval_loss_m4"]
             assert metrics["eval_loss"] != metrics["eval_loss_no_memory"]
@@ -269,4 +269,4 @@ class TestTrainer:
             logger = Logger(run_name="test_rayuela_off", output_dir=tmp)
             trainer.train(config, make_rayuela_dataloader(config, "train"), logger)
             metrics = trainer.evaluate(config, make_rayuela_dataloader(config, "test"), logger)
-            assert set(metrics) == {"eval_loss", "eval_loss_m1", "eval_loss_m2", "eval_loss_m4"}
+            assert set(metrics) == {"eval_loss", "eval_bpc", "eval_loss_m1", "eval_loss_m2", "eval_loss_m4"}

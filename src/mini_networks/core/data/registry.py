@@ -631,6 +631,7 @@ class TextFileDataset(Dataset):
         self.stoi = {c: i for i, c in enumerate(chars)}
         self.itos = {i: c for c, i in self.stoi.items()}
         self.vocab_size = len(chars)
+        self.chars_per_token = 1.0
         data = torch.tensor([self.stoi[c] for c in text], dtype=torch.long)
         self._seq_len = seq_len
         self._data = data
@@ -653,7 +654,7 @@ class TextFileDataset(Dataset):
 
 
 class BPETextFileDataset(Dataset):
-    """Text dataset tokenized with BPE (byte-level pair encoding)."""
+    """Text dataset tokenized with BPE (byte pairs merged inside words)."""
 
     def __init__(
         self,
@@ -680,6 +681,8 @@ class BPETextFileDataset(Dataset):
         text = _split_text(text, split)
         self.text = text
         ids = tok.encode(text)
+        # what turns a loss per token into bits per character (eval_bpc)
+        self.chars_per_token = len(text) / max(1, len(ids))
         self._data = torch.tensor(ids, dtype=torch.long)
         self._seq_len = seq_len
 

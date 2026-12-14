@@ -233,7 +233,7 @@ class TestTrainer:
 
             test_dl = make_loopformer_dataloader(config, "test")
             metrics = trainer.evaluate(config, test_dl, logger)
-            assert set(metrics) == {"eval_loss", "eval_loss_m1", "eval_loss_m2", "eval_loss_m4"}
+            assert set(metrics) == {"eval_loss", "eval_bpc", "eval_loss_m1", "eval_loss_m2", "eval_loss_m4"}
             assert metrics["eval_loss"] == metrics["eval_loss_m4"]   # full depth = max_loops
 
             out = trainer.infer(config, {"prompt": "To be", "max_new_tokens": 8, "loops": 2})

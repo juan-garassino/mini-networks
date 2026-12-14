@@ -1,6 +1,7 @@
 """TransformerLM trainer."""
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import torch
@@ -19,6 +20,16 @@ from mini_networks.models.transformer.tokenizer import CharTokenizer
 import logging
 
 log = logging.getLogger(__name__)
+
+
+def with_bpc(metrics: dict, dataset) -> dict:
+    """Add eval_bpc, bits per character: eval_loss is nats per TOKEN, so it
+    cannot be compared across tokenizers; divided by the split's characters
+    per token it can."""
+    chars_per_token = getattr(dataset, "chars_per_token", None)
+    if chars_per_token:
+        metrics["eval_bpc"] = metrics["eval_loss"] / (math.log(2) * chars_per_token)
+    return metrics
 
 
 class TransformerTrainer(BaseTrainer):
@@ -122,7 +133,7 @@ class TransformerTrainer(BaseTrainer):
                 y = y.to(config.device)
                 logits, _ = model(x)
                 total_loss += F.cross_entropy(logits.view(-1, actual_vocab_size), y.view(-1)).item()
-        return {"eval_loss": total_loss / max(1, len(dataloader))}
+        return with_bpc({"eval_loss": total_loss / max(1, len(dataloader))}, ds)
 
     def infer(self, config: BaseConfig, inputs: Any) -> Any:
         assert isinstance(config, TransformerConfig)

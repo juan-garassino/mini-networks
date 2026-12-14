@@ -12,6 +12,7 @@ from mini_networks.models.engram.model import EngramLM
 from mini_networks.models.transformer.trainer import (
     TransformerTrainer,
     make_transformer_dataloader,
+    with_bpc,
 )
 
 make_engram_dataloader = make_transformer_dataloader
@@ -20,12 +21,25 @@ make_engram_dataloader = make_transformer_dataloader
 def canonical_ids(tokenizer, vocab_size: int) -> torch.Tensor:
     """token id -> canonical id: tokens equal after lowercasing and turning
     every whitespace character into a space share the id of the first one."""
-    first: dict[str, int] = {}
+    first: dict[str | bytes, int] = {}
     canon = []
     for i in range(vocab_size):
-        key = "".join(" " if c.isspace() else c for c in tokenizer.decode([i]).lower())
+        text = _token_text(tokenizer, i)
+        key = text if isinstance(text, bytes) else "".join(" " if c.isspace() else c for c in text.lower())
         canon.append(first.setdefault(key, i))
     return torch.tensor(canon, dtype=torch.long)
+
+
+def _token_text(tokenizer, i: int) -> str | bytes:
+    """A token's text. A BPE token that is only part of a UTF-8 character has
+    no text: it is returned as its bytes, so it folds with nothing."""
+    raw = getattr(tokenizer, "vocab", {}).get(i)
+    if raw is None:
+        return tokenizer.decode([i])
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
 
 
 class EngramTrainer(TransformerTrainer):
@@ -78,8 +92,8 @@ class EngramTrainer(TransformerTrainer):
         finally:
             model.memory_enabled = True
         n = max(1, len(dataloader))
-        return {
+        return with_bpc({
             "eval_loss": with_memory / n,
             "eval_loss_no_memory": without / n,
             "gate_mean": gate / n,
-        }
+        }, ds)

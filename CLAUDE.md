@@ -29,7 +29,13 @@ core/
   checkpoints.py     latest_run_dir / find_resumable_run
   data/registry.py   get_dataset/get_dataloader — MNIST task modes, text, audio, tabular
                      (text files: contiguous split, train = first 90%, any other
-                     split = last 10% — LM eval_loss is held-out since 2026-12-14)
+                     split = last 10% — LM eval_loss is held-out since 2026-12-14;
+                     text datasets expose chars_per_token, which the
+                     transformer-family trainers use to report eval_bpc, bits per
+                     character, the only loss unit comparable across tokenizers.
+                     tokenizer_type="bpe": models/transformer/tokenizer.py, byte
+                     pairs merged inside words only; use a small vocabulary on a
+                     small corpus, e.g. bpe_vocab_size=1024 on 2M characters)
   logging/logger.py  Logger → runs/<name>/<ts>/{metrics.jsonl,config.yaml,artifacts/}
   logging/mlflow_sink.py  optional env-gated MLflow mirror (MN_MLFLOW_TRACKING_URI);
                      Logger dual-writes; ended by Logger.close() + atexit net
