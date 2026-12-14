@@ -94,6 +94,7 @@ flowchart TD
     deepseek("deepseek")
     loopformer("loopformer")
     engram("engram")
+    rayuela("rayuela")
     grokking("grokking")
     rag("rag")
     rlhf("rlhf")
@@ -141,6 +142,9 @@ flowchart TD
     moe --> deepseek
     transformer --> loopformer
     transformer --> engram
+    loopformer --> rayuela
+    engram --> rayuela
+    deepseek --> rayuela
     transformer --> grokking
     transformer --> rag
     transformer --> rlhf

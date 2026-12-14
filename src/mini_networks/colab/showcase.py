@@ -27,7 +27,7 @@ _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif"}
 VISION_CLS = {"classifier", "resnet", "vit", "mobilenet", "convnext", "lora", "rpp_classifier"}
 EMBEDDERS = {"simclr", "dino", "vision_embed", "clip"}
 SAMPLERS = {"diffusion", "gan", "pixelcnn", "vae", "tabular_diffusion"}
-TEXT_LMS = {"transformer", "moe", "mamba", "kimi", "deepseek", "loopformer", "engram", "text_diffusion", "rnn", "rlhf", "grpo", "dpo"}
+TEXT_LMS = {"transformer", "moe", "mamba", "kimi", "deepseek", "loopformer", "engram", "rayuela", "text_diffusion", "rnn", "rlhf", "grpo", "dpo"}
 
 
 def _save_grid(tensor, path: Path) -> bool:

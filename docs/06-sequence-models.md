@@ -173,6 +173,11 @@ The quality gate (`core/evalspec.py`) holds all three to a cross-entropy `eval_l
 threshold on char-level text: transformer ≤ 2.6 (M) / 2.0 (L); rnn and mamba ≤ 2.8 (M)
 / 2.2 (L) — attention earns its keep with a tighter bar.
 
+Optional **layers around the loop**: `n_prelude` and `n_coda` add ordinary
+layers with their own weights that run once, before and after the loop (the
+prelude reads the tokens in, the coda writes the answer out, only the middle is
+reused). Both default to 0, which is the paper's model.
+
 ### Mini Engram — `src/mini_networks/models/engram/` (registry: `engram`)
 
 Attention has to *compute* that "th" is usually followed by "e". Engram
@@ -204,6 +209,36 @@ everything (the paper trains the tables at 5x learning rate without weight
 decay). Our choice, not the paper's: the two insertion points share the
 tables and each has its own `W_K`, `W_V`.
 
+### Rayuela — `src/mini_networks/models/rayuela/` (registry: `rayuela`)
+
+The one network. Named after Cortázar's novel, which can be read at several
+lengths and whose reading order ends in a loop. It introduces **no new
+mechanism**: it is `loopformer`, `engram` and `deepseek`'s routed experts in
+ONE shared block, trained with LoopFormer's objective and nothing else. One
+pass, with `c = emb(t) + emb(dt)`:
+
+```
+memory   x += g_e(c) * sigmoid(s) * W_V e
+attend   x += g_a(c) * Attention(rms(x) * (1 + a_a(c)))
+experts  x += g_m(c) * Experts(rms(x) * (1 + a_m(c)))
+```
+
+What only the combination can show:
+
+- The memory vector depends on the tokens alone, so it is looked up once, but
+  the **gate is recomputed on every pass** against the current hidden state:
+  the same memory, re-read with a better-informed question each time.
+- One expert pool serves every pass, so a token can go to different experts
+  as it is refined. `route_switch_rate` is the share of tokens whose
+  first-choice expert changes between adjacent passes.
+
+Two switches, `use_memory` and `use_experts`; with both off it builds exactly
+`loopformer` (same modules, same initialization, same logits — a test asserts
+it), so the four on/off combinations are a clean ablation. `evaluate` reports
+LoopFormer's `eval_loss_m<M>` curve plus `eval_loss_no_memory`, `gate_mean`
+and `route_switch_rate`. Experts are balanced by the bias rule only, so no
+loss term is added.
+
 `eval_loss` is measured on the **last 10% of the text, which no model trains
 on** (since 2026-12-14; before that the text datasets ignored `split` and every
 LM was scored on its own training windows).
@@ -218,12 +253,13 @@ uv run python main.py train --model kimi --fast_demo
 uv run python main.py train --model deepseek --fast_demo
 uv run python main.py train --model loopformer --fast_demo
 uv run python main.py train --model engram --fast_demo
+uv run python main.py train --model rayuela --fast_demo
 uv run python main.py train --model text_diffusion --fast_demo
 ```
 
 ## Latest results
 
-<!-- results:start items=rnn,transformer,mamba,kimi,deepseek,loopformer,engram,text_diffusion -->
+<!-- results:start items=rnn,transformer,mamba,kimi,deepseek,loopformer,engram,rayuela,text_diffusion -->
 
 _Latest sweep: tier S on cpu_
 

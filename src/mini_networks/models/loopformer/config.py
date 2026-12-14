@@ -19,6 +19,8 @@ class LoopformerConfig(TransformerConfig):
     n_layers: int = 2            # k: distinct blocks, reused on every pass
     max_loops: int = 8           # L: passes at full depth (compute = k * L block calls)
     d_ff: int = 320              # 2.5 x d_model, the paper's ratio
+    n_prelude: int = 0           # ordinary (unshared) layers run once BEFORE the loop
+    n_coda: int = 0              # ordinary (unshared) layers run once AFTER the loop
     time_freq_dim: int = 64      # sinusoid width of the t / dt embedders (paper: 256)
 
     # --- shortcut-consistency objective (paper values) ---

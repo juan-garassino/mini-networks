@@ -27,6 +27,7 @@ MODEL_NAMES: list[str] = [
     "deepseek",
     "loopformer",
     "engram",
+    "rayuela",
     "grokking",
     "text_diffusion",
     "rpp_classifier",
@@ -113,6 +114,8 @@ def get_model_registry() -> dict:
     from mini_networks.models.engram.config import EngramConfig
     from mini_networks.models.engram.trainer import EngramTrainer
     from mini_networks.models.loopformer.config import LoopformerConfig
+    from mini_networks.models.rayuela.config import RayuelaConfig
+    from mini_networks.models.rayuela.trainer import RayuelaTrainer
     from mini_networks.models.loopformer.trainer import LoopformerTrainer
     from mini_networks.models.kimi.trainer import KimiTrainer
     from mini_networks.models.deepseek.config import DeepseekConfig
@@ -204,6 +207,7 @@ def get_model_registry() -> dict:
         "kimi": (KimiConfig, KimiTrainer, make_transformer_dataloader),
         "loopformer": (LoopformerConfig, LoopformerTrainer, make_transformer_dataloader),
         "engram": (EngramConfig, EngramTrainer, make_transformer_dataloader),
+        "rayuela": (RayuelaConfig, RayuelaTrainer, make_transformer_dataloader),
         "deepseek": (DeepseekConfig, DeepseekTrainer, make_transformer_dataloader),
         "grokking": (GrokkingConfig, GrokkingTrainer, make_grokking_dataloader),
         "text_diffusion": (TextDiffusionConfig, TextDiffusionTrainer, make_transformer_dataloader),

@@ -120,11 +120,16 @@ class MemoryGate(nn.Module):
         self.key = nn.Linear(d_model, d_model, bias=False)
         self.value = nn.Linear(d_model, d_model, bias=False)
 
-    def forward(self, h: torch.Tensor, e: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def read(self, h: torch.Tensor, e: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """(what to add to h, the gate in (0, 1) that scaled it)."""
         s = (rms(self.key(e)) * rms(h)).sum(-1, keepdim=True) / math.sqrt(h.shape[-1])
         s = torch.sign(s) * torch.sqrt(s.abs() + 1e-12)
         gate = torch.sigmoid(s)
-        return h + gate * self.value(e), gate
+        return gate * self.value(e), gate
+
+    def forward(self, h: torch.Tensor, e: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        write, gate = self.read(h, e)
+        return h + write, gate
 
 
 class EngramLM(TransformerLM):

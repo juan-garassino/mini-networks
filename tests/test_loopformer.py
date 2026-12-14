@@ -120,6 +120,39 @@ class TestModel:
         after, _ = model.run(x, [0.5, 0.5])
         assert not torch.allclose(before, after)
 
+    def test_prelude_and_coda_are_unshared_layers_run_once(self):
+        plain = _tiny()
+        model = _tiny(n_prelude=1, n_coda=2)
+        assert (len(model.prelude), len(model.blocks), len(model.coda)) == (1, 2, 2)
+        assert list(plain.state_dict()) == [k for k in model.state_dict()
+                                            if not k.startswith(("prelude.", "coda."))]
+        per_block = sum(p.numel() for p in plain.blocks[0].parameters())
+        count = lambda m: sum(p.numel() for p in m.parameters())
+        assert count(model) == count(plain) + 3 * per_block
+
+        calls = {"prelude": 0, "loop": 0, "coda": 0}
+        for name, blocks in (("prelude", model.prelude), ("loop", model.blocks), ("coda", model.coda)):
+            for b in blocks:
+                b.register_forward_hook(lambda m, a, o, name=name: calls.__setitem__(name, calls[name] + 1))
+        x = torch.randint(0, 20, (2, 12))
+        model.eval()
+        full, _ = model(x)
+        assert calls == {"prelude": 1, "loop": 2 * 4, "coda": 2}     # only the loop repeats
+        assert not torch.allclose(full, model(x, loops=2)[0])        # depth is still elastic
+
+    @pytest.mark.parametrize("part", ["prelude", "coda"])
+    def test_prelude_and_coda_change_the_output_and_stay_causal(self, part):
+        model = _tiny(n_prelude=1, n_coda=1).eval()
+        x = torch.randint(0, 20, (2, 12))
+        y = x.clone()
+        y[:, 8] = (y[:, 8] + 1) % 20
+        before = model(x)[0]
+        assert torch.allclose(before[:, :8], model(y)[0][:, :8], atol=1e-6)
+        with torch.no_grad():
+            getattr(model, part)[0].modulation.weight.mul_(3.0)
+            getattr(model, part)[0].modulation.bias.add_(0.5)
+        assert not torch.allclose(before, model(x)[0])
+
     def test_generate_honors_inference_budget(self):
         model = _tiny()
         prompt = torch.zeros(1, 1, dtype=torch.long)

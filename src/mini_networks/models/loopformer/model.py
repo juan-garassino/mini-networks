@@ -31,6 +31,7 @@ text says zero — exact zero would make every pass an identity at step 0).
 from __future__ import annotations
 
 import math
+from typing import Callable
 
 import torch
 import torch.nn as nn
@@ -140,7 +141,12 @@ class LoopFormerLM(nn.Module):
         seq_len: int = 128,
         dropout: float = 0.1,
         time_freq_dim: int = 64,
+        block: Callable[..., nn.Module] = LoopBlock,
+        n_prelude: int = 0,
+        n_coda: int = 0,
     ):
+        """`block` builds one shared block from (d_model, n_heads, d_ff, dropout);
+        models/rayuela passes a richer block and keeps everything else."""
         super().__init__()
         self.seq_len = seq_len
         self.max_loops = max_loops
@@ -150,8 +156,13 @@ class LoopFormerLM(nn.Module):
         self.embed_t = TimeEmbedder(d_model, time_freq_dim)
         self.embed_dt = TimeEmbedder(d_model, time_freq_dim)
         self.blocks = nn.ModuleList(
-            [LoopBlock(d_model, n_heads, d_ff, dropout) for _ in range(n_shared)]
+            [block(d_model, n_heads, d_ff, dropout) for _ in range(n_shared)]
         )
+        # Optional ordinary layers around the loop, each with its OWN weights and
+        # run once: the prelude reads the tokens in, the coda writes the answer
+        # out, and only the middle is reused. 0 and 0 = the paper's model.
+        self.prelude = nn.ModuleList([block(d_model, n_heads, d_ff, dropout) for _ in range(n_prelude)])
+        self.coda = nn.ModuleList([block(d_model, n_heads, d_ff, dropout) for _ in range(n_coda)])
         self.norm = RMSNorm(d_model)
         self.lm_head = nn.Linear(d_model, vocab_size, bias=False)
         self.apply(self._init_weights)
@@ -171,12 +182,16 @@ class LoopFormerLM(nn.Module):
         """
         positions = torch.arange(tokens.shape[1], device=tokens.device)
         x = self.token_embed(tokens) + self.pos_embed(positions)
+        for block in self.prelude:                              # before the loop: t=0, no step
+            x = block(x, self.embed_t(0.0) + self.embed_dt(0.0))
         t = 0.0
         for dt in steps:
             c = self.embed_t(t) + self.embed_dt(dt)
             for block in self.blocks:                           # the SAME blocks every pass
                 x = block(x, c)
             t += dt
+        for block in self.coda:                                 # after the loop: t=1, no step
+            x = block(x, self.embed_t(1.0) + self.embed_dt(0.0))
         h = self.norm(x)
         return self.lm_head(h), h
 

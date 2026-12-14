@@ -96,6 +96,9 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # n-gram memory, so it should not need a looser bar. Set from the first M
     # sweep (cloud paused).
     "engram":                _loss(2.8, 2.2),
+    # PROVISIONAL twin of loopformer: same objective and corpus, a richer
+    # block. Set from the first M sweep (cloud paused).
+    "rayuela":               _loss(2.8, 2.2),
     # PROVISIONAL: the val-accuracy jump may or may not land inside the M step
     # budget (20k steps); at L (100k) the paper's setup reaches ~1.0. Finalize
     # from the first M sweep. Train loss drops fast, so the S trend check holds.

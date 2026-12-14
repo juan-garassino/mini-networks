@@ -158,6 +158,7 @@ MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     "loopformer":            _d(("transformer",), ("weight-shared-depth", "shortcut-consistency"),
                                 "mini LoopFormer: the same block looped, elastic depth"),
     "engram":                _d(("transformer",), ("ngram-lookup-memory",), "mini Engram: an n-gram memory the context can veto"),
+    "rayuela":               _d(("loopformer", "engram", "deepseek"), (), "the one network: a looped block that re-reads memory and routes to experts"),
     "grokking":              _d(("transformer",), ("delayed-generalization",), "the phenomenon, not a new architecture"),
     "rag":                   _d(("transformer",), ("retrieval-augmentation",), "retrieve, then generate"),
     "rlhf":                  _d(("transformer", "reinforce"), ("reward-model-ppo",), "align an LM with learned reward"),

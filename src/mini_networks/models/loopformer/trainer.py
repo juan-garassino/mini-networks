@@ -42,6 +42,8 @@ class LoopformerTrainer(TransformerTrainer):
             seq_len=config.seq_len,
             dropout=config.dropout,
             time_freq_dim=config.time_freq_dim,
+            n_prelude=config.n_prelude,
+            n_coda=config.n_coda,
         ).to(config.device)
 
     def _loss(self, model: LoopFormerLM, x: torch.Tensor, y: torch.Tensor, vocab_size: int):

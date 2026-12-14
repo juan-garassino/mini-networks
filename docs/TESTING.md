@@ -11,7 +11,7 @@ runs on GCP (see `CLAUDE.md`); this doc is about local verification.
 ## Quick reference
 
 ```bash
-# List all 52 models + 23 compositions with their taxonomy (family / mechanism):
+# List all 53 models + 23 compositions with their taxonomy (family / mechanism):
 uv run python main.py list
 
 # Train ONE mini for a single nano step on tiny random/cached data:
@@ -70,7 +70,7 @@ Any model not explicitly demoed in a notebook still runs identically via
 
 ---
 
-## Per-model table (52 models)
+## Per-model table (53 models)
 
 Every model trains with `uv run python main.py train --model <name> --fast_demo`
 (the "Train command" column shows just `<name>`). "Verify" is the gate metric
@@ -97,6 +97,7 @@ come from `core/taxonomy.py`.
 | deepseek | Mini DeepSeek V4: CSA/HCA compressed attention + mHC + MTP | `deepseek` | eval_loss |
 | loopformer | Mini LoopFormer: one block looped 8x, time/step conditioning, elastic depth | `loopformer` | eval_loss (+ eval_loss_m1/m2/m4/m8) |
 | engram | Mini Engram: hashed 2/3-gram lookup memory read through a context gate | `engram` | eval_loss (+ eval_loss_no_memory, gate_mean) |
+| rayuela | The one network: LoopFormer's block + n-gram memory re-read each pass + routed experts | `rayuela` | eval_loss (+ eval_loss_m*, eval_loss_no_memory, gate_mean, route_switch_rate) |
 | grokking | Delayed generalization on modular division (a/b mod 97) | `grokking` | accuracy |
 | text_diffusion | LLaDA-mini: masked-diffusion char-LM, iterative unmasking | `text_diffusion` | eval_loss |
 | rpp_classifier | Residual Pathway Priors: equivariance as a soft prior | `rpp_classifier` | accuracy |

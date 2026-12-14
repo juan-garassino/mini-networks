@@ -49,6 +49,7 @@ MODEL_OVERRIDES: dict[str, dict[str, dict[str, int | None]]] = {
     "deepseek": {"M": {"epochs": 15}},
     "loopformer": {"M": {"epochs": 15}},
     "engram": {"M": {"epochs": 15}},
+    "rayuela": {"M": {"epochs": 15}},
     "text_diffusion": {"M": {"epochs": 15}},
     # gnn: one epoch == ONE full-batch step on the length-1 graph dataset (the
     # M default of 5 epochs would be 5 gradient steps); each step is a sub-ms
