@@ -90,6 +90,16 @@ for the same prompt and score each against its siblings,
   logs `reward_before/after` and `check_before/after` on held-back prompts,
   plus both judges' held-out accuracy: reward up with the check flat means
   the policy fooled its judge.
+- **The check only works if the judges can judge.** On Cortázar (subword
+  Rayuela, 2026-12-14) a judge at 0.47 held-out accuracy, a coin flip, had
+  picked up one faint cue: real windows carry slightly more capital letters
+  than the model's (2.4% of letters against 2.2%). Upper-casing a text raised
+  its score from 0.52 to 0.76. GRPO found that in about 50 iterations: reward
+  0.47 → 1.00, 84% of the letters capitals, held-out 1.95 → 2.58 bits per
+  character. The check judge, trained the same way, shared the cue and rose
+  too (0.46 → 0.73). A run now warns before tuning when its judge is under
+  0.6 (`WEAK_JUDGE`). A strong anchor (`kl_coef=1`) kept the text intact and
+  barely moved the reward.
 - Not here yet: real human preferences. `RewardModel.bradley_terry_loss` in
   `models/rlhf` is where pick-one-of-two feedback would enter.
 
