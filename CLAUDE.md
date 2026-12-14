@@ -1,6 +1,6 @@
 # CLAUDE.md — mini_networks
 
-Educational ML lab: 51 models and 23 cross-model compositions sharing one
+Educational ML lab: 52 models and 23 cross-model compositions sharing one
 runtime contract, one data registry, one logging format, and one quality gate.
 Owner-facing reference lab with a graphical **playground** (Observatory).
 Nano S-tier runs locally (CPU) for the gate/dev; **M/L training runs on GCP
@@ -46,7 +46,13 @@ models/<name>/       config.py + model.py + trainer.py per model
                      its trainer overrides only TransformerTrainer._loss (the
                      one objective hook: returns (loss, parts logged per
                      epoch)); evaluate adds eval_loss_m<M> per loop budget.
-                     First of a planned family (engram, rayuela, lejepa) —
+                     engram = mini Engram (arXiv 2601.07372): `transformer` +
+                     hashed 2/3-gram tables (4 hash heads each) read through
+                     a context gate before attention in blocks 0-1; plain CE;
+                     evaluate adds eval_loss_no_memory + gate_mean. The
+                     trainer installs the tokenizer's case/whitespace folding
+                     into the saved `memory.canon` buffer.
+                     Family still planned: rayuela, lejepa —
                      docs/superpowers/specs/2026-12-14-loopformer-family-design.md
 compositions/        multi-model pipelines (each exposes train/sample or compare)
 web/                 read-layer: metrics.py (pivot) + sources.py (Local/MLflow/
@@ -133,8 +139,9 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
 - `uv sync` / `uv sync --dev` — install
 - `make test` — fast suite (slow marker deselected via addopts)
 - `make validate-s` — full S-tier check sweep (what CI runs)
+- `python main.py evaluate --model <name> --checkpoint <run>/artifacts` — rebuilds the config the run was trained with from `<run>/config.yaml` (tier, sizes), so M/L checkpoints evaluate on the data they were trained on; nano fallback when there is no config.yaml
 - `python main.py train --model <name> --fast_demo` — one nano training (run via `uv run python main.py …`)
-- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 51 models: what it demonstrates · train command · gate metric to verify)
+- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 52 models: what it demonstrates · train command · gate metric to verify)
 - `python main.py sweep --check --fast_demo --models clip,gan --skip-compositions` — targeted gate
 - `python main.py serve` — FastAPI on :8000; playground at `/` (serves `playground/out`), API docs at `/docs`
 - `MN_MLFLOW_TRACKING_URI=<tracker> python main.py pull-champions [--models a,b]` — download every Production `mini-<model>` checkpoint to `runs/champions/`; `/infer/<model>` then serves them by default (needs the `cloud` extra + GCS read access)
@@ -210,7 +217,7 @@ as of 2026-07-10 (PR #1).
   scheduled sampling; ports NVlabs/conv-tt-lstm ConvLSTMCell), and `dcrnn`
   (builds_on gnn, rnn — diffusion-convolution GRU + inverse-sigmoid scheduled
   sampling for sensor-graph forecasting; ports liyaguang/DCRNN dcrnn_cell.py).
-  Registry is now 50 models. See `docs/TESTING.md`.
+  Registry was 50 models at that point (52 since loopformer + engram). See `docs/TESTING.md`.
 - Composition added (composes `gan`): `gan_ada` — Adaptive Discriminator
   Augmentation (StyleGAN2-ADA, NeurIPS 2020; ports NVlabs/stylegan2-ada-pytorch).
   A non-leaking augmentation pipeline (`AdaptiveAugment`: x-flip + integer

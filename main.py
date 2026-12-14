@@ -17,8 +17,10 @@ Colab auto-detection
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
+from pathlib import Path
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(ROOT_DIR, "src")
@@ -29,6 +31,8 @@ if SRC_DIR not in sys.path:
 # ---------------------------------------------------------------------------
 # Colab detection
 # ---------------------------------------------------------------------------
+
+log = logging.getLogger(__name__)
 
 def _in_colab() -> bool:
     return "google.colab" in sys.modules or bool(os.environ.get("COLAB_JUPYTER_TOKEN"))
@@ -110,6 +114,30 @@ def cmd_compose(args: argparse.Namespace) -> None:
     if isinstance(result, dict) and "config" in result:
         console.print("[green]Done.[/green]")
 
+def _eval_config(ConfigClass, checkpoint: str, device: str | None = None):
+    """The config a checkpoint was trained with (config.yaml beside artifacts/).
+
+    Evaluating under a different tier changes the data: a nano config truncates
+    a text file to 4096 characters, which yields another vocabulary than the
+    one a medium-tier language model was trained on. Falls back to a nano
+    config when the run has no readable config.yaml.
+    """
+    import yaml
+
+    saved = Path(checkpoint).resolve().parent / "config.yaml"
+    try:
+        fields = yaml.safe_load(saved.read_text())
+    except (OSError, yaml.YAMLError):
+        log.warning("no readable %s: evaluating with a nano config", saved)
+        fields = {"fast_demo": True}
+    # paths and device belong to the machine that trained, not this one
+    for key in ("device", "output_dir", "checkpoint_root", "data_root"):
+        fields.pop(key, None)
+    if device:
+        fields["device"] = device
+    return ConfigClass(**fields)
+
+
 def cmd_evaluate(args: argparse.Namespace) -> None:
     """Evaluate a model from a checkpoint directory."""
     from rich.console import Console
@@ -124,9 +152,7 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     ConfigClass, TrainerClass, DataloaderFn = registry[args.model]
-    config = ConfigClass(fast_demo=True)
-    if args.device:
-        config = config.model_copy(update={"device": args.device})
+    config = _eval_config(ConfigClass, args.checkpoint, args.device)
 
     trainer = TrainerClass()
     trainer.load_checkpoint(config, args.checkpoint)
