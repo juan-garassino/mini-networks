@@ -54,6 +54,8 @@ MODEL_OVERRIDES: dict[str, dict[str, dict[str, int | None]]] = {
     # same recipe as text_diffusion on 361-token grids; its synthetic world
     # is small (a few thousand screens), so give it the same longer budget
     "tile_diffusion": {"M": {"epochs": 15}},
+    # pixel diffusion on the same small synthetic world: more passes than M's 5
+    "dit": {"M": {"epochs": 15}},
     # gnn: one epoch == ONE full-batch step on the length-1 graph dataset (the
     # M default of 5 epochs would be 5 gradient steps); each step is a sub-ms
     # 200x200 dense matmul, so 200 steps cost nothing

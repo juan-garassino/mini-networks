@@ -63,6 +63,7 @@ MODEL_NAMES: list[str] = [
     "convlstm",
     "dcrnn",
     "tile_diffusion",
+    "dit",
 ]
 
 
@@ -102,6 +103,8 @@ def get_model_registry() -> dict:
     from mini_networks.models.text_diffusion.trainer import TextDiffusionTrainer
     from mini_networks.models.tile_diffusion.config import TileDiffusionConfig
     from mini_networks.models.tile_diffusion.trainer import TileDiffusionTrainer, make_tile_diffusion_dataloader
+    from mini_networks.models.dit.config import DiTConfig
+    from mini_networks.models.dit.trainer import DiTTrainer, make_dit_dataloader
     from mini_networks.models.rpp_classifier.config import RPPClassifierConfig
     from mini_networks.models.rpp_classifier.trainer import RPPClassifierTrainer, make_rpp_classifier_dataloader
     from mini_networks.models.gnn.config import GNNConfig
@@ -247,4 +250,5 @@ def get_model_registry() -> dict:
         "convlstm": (ConvLSTMConfig, ConvLSTMTrainer, make_convlstm_dataloader),
         "dcrnn": (DCRNNConfig, DCRNNTrainer, make_dcrnn_dataloader),
         "tile_diffusion": (TileDiffusionConfig, TileDiffusionTrainer, make_tile_diffusion_dataloader),
+        "dit": (DiTConfig, DiTTrainer, make_dit_dataloader),
     }

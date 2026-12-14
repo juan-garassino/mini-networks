@@ -1,6 +1,6 @@
 # CLAUDE.md — mini_networks
 
-Educational ML lab: 54 models and 23 cross-model compositions sharing one
+Educational ML lab: 55 models and 23 cross-model compositions sharing one
 runtime contract, one data registry, one logging format, and one quality gate.
 Owner-facing reference lab with a graphical **playground** (Observatory).
 Nano S-tier runs locally (CPU) for the gate/dev; **M/L training runs on GCP
@@ -96,6 +96,14 @@ models/<name>/       config.py + model.py + trainer.py per model
                      collapses a screen into one tile). evaluate adds
                      infill_acc vs infill_baseline, block_validity, novelty,
                      distinct_tiles vs distinct_tiles_real (docs/05).
+                     dit = mini DiT (arXiv 2212.09748, DiT-S/8) on the same
+                     screens as pixels: 8x8 patch = one tile, adaLN-Zero on
+                     noise level + tileset (CFG), known-pixel + mask input
+                     channels trained on random tile-aligned regions, cosine
+                     schedule, DDIM, EMA warmed up. grow_world fills a big
+                     canvas window by window, half a screen apart, each
+                     window knowing what is drawn. evaluate adds
+                     tile_pairs_seen / seam_pairs_seen / exact_tiles (docs/05).
                      Family still planned: lejepa —
                      docs/superpowers/specs/2026-12-14-loopformer-family-design.md
 compositions/        multi-model pipelines (each exposes train/sample or compare)
@@ -185,9 +193,9 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
 - `make validate-s` — full S-tier check sweep (what CI runs)
 - `python main.py evaluate --model <name> --checkpoint <run>/artifacts` — rebuilds the config the run was trained with from `<run>/config.yaml` (tier, sizes), so M/L checkpoints evaluate on the data they were trained on; nano fallback when there is no config.yaml
 - `python main.py train --model <name> --fast_demo` — one nano training (run via `uv run python main.py …`)
-- `python main.py gameboy build --source <pret/pokered checkout>` — extract Pokémon Red screens into `data/gameboy/pokered/` (then `train --model tile_diffusion --set tile_source=pokered`); `--source synthetic` rebuilds the synthetic world
+- `python main.py gameboy build --source <pret/pokered checkout>` — extract Pokémon Red screens into `data/gameboy/pokered/` (then `train --model tile_diffusion|dit --set tile_source=pokered`); `--source synthetic` rebuilds the synthetic world. A trained `dit` grows worlds through `infer({"world": {"rows": 72, "cols": 80}, "tileset": "overworld"})` (sizes in tiles)
 - `python main.py train --model <name> --set KEY=VALUE [--set …]` — set any field of the model's config (value read as YAML; unknown keys are an error), e.g. `--set text_file=data/spanish/cortazar.txt --set tokenizer_type=bpe --set bpe_vocab_size=1024`, or `--model grpo --set base_model=rayuela --set init_from=<run>/artifacts --set reward=judge`
-- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 54 models: what it demonstrates · train command · gate metric to verify)
+- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 55 models: what it demonstrates · train command · gate metric to verify)
 - `python main.py sweep --check --fast_demo --models clip,gan --skip-compositions` — targeted gate
 - `python main.py serve` — FastAPI on :8000; playground at `/` (serves `playground/out`), API docs at `/docs`
 - `MN_MLFLOW_TRACKING_URI=<tracker> python main.py pull-champions [--models a,b]` — download every Production `mini-<model>` checkpoint to `runs/champions/`; `/infer/<model>` then serves them by default (needs the `cloud` extra + GCS read access)

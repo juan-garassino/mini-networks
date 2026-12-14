@@ -113,6 +113,14 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # The bars leave ~7x / ~3.5x headroom over that single run; an untrained
     # model scores ~2.4 (S tier). Not yet confirmed by a cloud M sweep.
     "tile_diffusion":        _loss(0.1, 0.05),
+    # Set on the synthetic world (the gate never sees Pokémon Red): held-out
+    # masked epsilon MSE (pixels to draw only; seeded masks, levels, noise).
+    # Untrained 1.00 (S tier). One M run on an RTX 4090 (2026-12-15, 15
+    # epochs, ~765 steps): 0.022 with the EMA warmed up (0.65 before the
+    # warmup: the average was still mostly the untrained init). Bars leave
+    # ~4.5x / ~2x headroom over that single run. Not yet confirmed by a cloud
+    # M sweep.
+    "dit":                   _loss(0.1, 0.05),
     # PROVISIONAL: mirrors the mobilenet/convnext band — the dual-pathway sum
     # should not cost accuracy on clean MNIST. Finalize from the first M sweep.
     "rpp_classifier":        _acc(0.80, 0.93),

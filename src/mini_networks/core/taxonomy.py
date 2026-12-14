@@ -99,6 +99,7 @@ MECHANISMS: dict[str, Mechanism] = {
     "shifted-window-attention":  Mechanism("windowed + cyclically-shifted local attention hierarchy (Swin)", f"{SRC}/models/swin/model.py"),
     "convolutional-recurrence":  Mechanism("LSTM gates as convolutions over a spatial state (ConvLSTM)", f"{SRC}/models/convlstm/model.py"),
     "tileset-constrained-unmasking": Mechanism("masked diffusion over a 2-D tile grid, drawing only the tileset's pictures", f"{SRC}/models/tile_diffusion/model.py"),
+    "adaln-zero": Mechanism("condition every block through LayerNorm shift/scale/gate, zero-initialised so blocks start as identity", f"{SRC}/models/dit/model.py"),
     "graph-diffusion-recurrence": Mechanism("GRU gates as dual random-walk graph diffusion convolutions (DCRNN)", f"{SRC}/models/dcrnn/model.py"),
 }
 
@@ -174,6 +175,7 @@ MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     "convlstm":              _d(("rnn", "classifier"), ("convolutional-recurrence",), "recurrence over spatial maps for video prediction"),
     "dcrnn":                 _d(("gnn", "rnn"), ("graph-diffusion-recurrence",), "message passing fused into recurrence for graph forecasting"),
     "tile_diffusion":        _d(("text_diffusion",), ("tileset-constrained-unmasking",), "Game Boy screens drawn tile by tile"),
+    "dit":                   _d(("diffusion", "vit"), ("adaln-zero",), "pixel diffusion whose patches are Game Boy tiles; grows worlds"),
 }
 
 # composition name -> models it composes (whole-model reuse, one level above molecules)

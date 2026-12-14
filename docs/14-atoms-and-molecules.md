@@ -107,6 +107,8 @@ flowchart TD
     swin("swin")
     convlstm("convlstm")
     dcrnn("dcrnn")
+    tile_diffusion("tile_diffusion")
+    dit("dit")
     classifier --> resnet
     transformer --> vit
     classifier --> vit
@@ -162,6 +164,9 @@ flowchart TD
     classifier --> convlstm
     gnn --> dcrnn
     rnn --> dcrnn
+    text_diffusion --> tile_diffusion
+    diffusion --> dit
+    vit --> dit
 ```
 
 ## Worked examples: molecules in the wild

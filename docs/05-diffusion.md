@@ -168,3 +168,59 @@ uv run python main.py train --model tile_diffusion --fast_demo     # synthetic w
 uv run python main.py gameboy build --source ~/path/to/pokered     # once, local
 uv run python main.py train --model tile_diffusion --training_tier L --set tile_source=pokered
 ```
+
+## Mini DiT: Game Boy screens painted pixel by pixel, grown into worlds
+
+`dit` (`models/dit/`) is the classic kind of diffusion: Gaussian noise on
+pixels, removed step by step. It runs on the same Game Boy screens as
+`tile_diffusion`, rendered to 160×144 pixels in 4 shades. The network is a mini
+Diffusion Transformer (Peebles & Xie, arXiv 2212.09748) at DiT-S/8 sizes
+(32.6M parameters).
+
+- **One patch is one tile.** DiT cuts the image into patches; with 8×8
+  patches, the 360 tokens are exactly the screen's 20×18 hardware tiles.
+  Attention runs between tiles and the head paints each tile's 64 pixels at
+  once. Because it paints pixels, it can invent tiles the game does not have.
+- **adaLN-Zero.** Every block's LayerNorm takes its shift, scale and residual
+  gate from the noise level plus the tileset (the class label, hidden 10% of
+  the time so classifier-free guidance works). These are initialised to zero,
+  so each block starts as the identity.
+- **Known pixels as input.** Two extra channels carry pixels that are already
+  there and a mask of where they are (as in Stable Diffusion's inpainting
+  model). Training hides random tile-aligned regions:
+  - 25% nothing known;
+  - 30% a strip on one side;
+  - 20% an L along two sides;
+  - 15% a box hole;
+  - 10% scattered tiles.
+
+  The loss counts only the pixels to draw. One network then draws, repairs
+  and extends. Known pixels are re-noised to the current level at every
+  sampling step, as the model saw them in training.
+- **Worlds** (`grow_world`): a canvas filled one screen-sized window at a time,
+  half a screen apart (10 columns, 9 rows), left to right and top to bottom.
+  Each window knows what is already drawn: nothing, its left half, its top
+  half, or both. That is exactly the L and strip cases from training.
+- **Schedule.** Cosine noise schedule (it reaches pure noise at any chain
+  length, so the tier caps are safe), epsilon prediction, DDIM sampling.
+- **EMA warmup.** The averaged weights warm up as (1+step)/(10+step), up to
+  0.999. Without that, a short M run scored weights that were still mostly
+  their zero init: held-out 0.65 against 0.022 for the raw weights.
+- **Scores** (`evaluate`). Drawn tiles are snapped to the nearest picture of
+  the tileset, then measured:
+  - `tile_pairs_seen` beside `tile_pairs_seen_real`: share of neighbouring
+    tile pairs that sit next to each other somewhere in training. This is the
+    "tiles connect" number;
+  - `seam_pairs_seen`: the same rate across the seam when right halves are
+    drawn from real left halves;
+  - `exact_tiles`: share of drawn tiles that are game tiles, not invented;
+  - `block_validity`, `novelty` and `distinct_tiles`, as for `tile_diffusion`;
+  - the gate metric `eval_loss`: held-out masked epsilon MSE.
+
+  The showcase adds `extend.png`, `world_<tileset>.png` and `new_tiles.png`
+  (invented tiles beside their nearest game tile).
+
+```bash
+uv run python main.py train --model dit --fast_demo                       # synthetic world
+uv run python main.py train --model dit --training_tier L --set tile_source=pokered --set heldout_every=2
+```

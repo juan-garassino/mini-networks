@@ -11,7 +11,7 @@ runs on GCP (see `CLAUDE.md`); this doc is about local verification.
 ## Quick reference
 
 ```bash
-# List all 54 models + 23 compositions with their taxonomy (family / mechanism):
+# List all 55 models + 23 compositions with their taxonomy (family / mechanism):
 uv run python main.py list
 
 # Train ONE mini for a single nano step on tiny random/cached data:
@@ -70,7 +70,7 @@ Any model not explicitly demoed in a notebook still runs identically via
 
 ---
 
-## Per-model table (54 models)
+## Per-model table (55 models)
 
 Every model trains with `uv run python main.py train --model <name> --fast_demo`
 (the "Train command" column shows just `<name>`). "Verify" is the gate metric
@@ -101,6 +101,7 @@ come from `core/taxonomy.py`.
 | grokking | Delayed generalization on modular division (a/b mod 97) | `grokking` | accuracy |
 | text_diffusion | LLaDA-mini: masked-diffusion char-LM, iterative unmasking | `text_diffusion` | eval_loss |
 | tile_diffusion | Game Boy screens drawn tile by tile by masked diffusion (synthetic world; Pokémon Red locally) | `tile_diffusion` | eval_loss (+ infill_acc vs infill_baseline, block_validity, novelty, distinct_tiles vs distinct_tiles_real) |
+| dit | Mini DiT: Game Boy screens painted pixel by pixel, one 8×8 patch per tile; repairs, extends and grows worlds | `dit` | eval_loss (+ tile_pairs_seen vs real, seam_pairs_seen, exact_tiles, block_validity, novelty, distinct_tiles) |
 | rpp_classifier | Residual Pathway Priors: equivariance as a soft prior | `rpp_classifier` | accuracy |
 | gnn | Graph convolutional network: node classification on an SBM | `gnn` | accuracy |
 | sam | Mini SAM: promptable segmentation — clicks choose which digit | `sam` | eval_iou |
