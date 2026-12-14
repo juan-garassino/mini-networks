@@ -173,6 +173,37 @@ The quality gate (`core/evalspec.py`) holds all three to a cross-entropy `eval_l
 threshold on char-level text: transformer ≤ 2.6 (M) / 2.0 (L); rnn and mamba ≤ 2.8 (M)
 / 2.2 (L) — attention earns its keep with a tighter bar.
 
+### Mini Engram — `src/mini_networks/models/engram/` (registry: `engram`)
+
+Attention has to *compute* that "th" is usually followed by "e". Engram
+(arXiv 2601.07372; it ships inside DeepSeek V4.1-Flash) just **looks it up**:
+the `transformer` above, plus one thing.
+
+- **Hashed n-gram tables.** At each position, the 2-gram and the 3-gram that
+  *end* there are hashed (4 hash functions each, multiply-XOR, prime-sized
+  tables) into small embedding tables. The eight retrieved vectors are
+  concatenated into one memory vector `e`. Token ids are first folded to
+  canonical ids (lowercase, any whitespace = space), so "The" and "the" read
+  the same slots. An n-gram never contains a future token.
+- **A gate the context controls.** Hash tables collide, so a slot holds a
+  blend of every n-gram that landed in it. The lookup knows nothing about the
+  sentence; the hidden state does. So the write is gated by their agreement:
+  `s = <rms(W_K e), rms(h)>/sqrt(d)`, `s <- sign(s)*sqrt(|s|)`,
+  `h <- h + sigmoid(s) * W_V e`, applied before attention in the first two
+  blocks.
+- **One loss.** Plain next-token cross-entropy, nothing added.
+
+`evaluate` reports the evidence: `eval_loss`, `eval_loss_no_memory` (the same
+weights with the memory unplugged — how much the model leans on it) and
+`gate_mean` (how open the gate is on average).
+
+Simplified on purpose: character vocabulary, where a 2-gram is a weak key, so
+the tables are kept small (from 509 and 1021 slots) to make collisions real;
+no short convolution after the gate (production dropped it); one AdamW for
+everything (the paper trains the tables at 5x learning rate without weight
+decay). Our choice, not the paper's: the two insertion points share the
+tables and each has its own `W_K`, `W_V`.
+
 `eval_loss` is measured on the **last 10% of the text, which no model trains
 on** (since 2026-12-14; before that the text datasets ignored `split` and every
 LM was scored on its own training windows).
@@ -186,12 +217,13 @@ uv run python main.py train --model mamba --fast_demo
 uv run python main.py train --model kimi --fast_demo
 uv run python main.py train --model deepseek --fast_demo
 uv run python main.py train --model loopformer --fast_demo
+uv run python main.py train --model engram --fast_demo
 uv run python main.py train --model text_diffusion --fast_demo
 ```
 
 ## Latest results
 
-<!-- results:start items=rnn,transformer,mamba,kimi,deepseek,loopformer,text_diffusion -->
+<!-- results:start items=rnn,transformer,mamba,kimi,deepseek,loopformer,engram,text_diffusion -->
 
 _Latest sweep: tier S on cpu_
 

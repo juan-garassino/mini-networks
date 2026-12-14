@@ -92,6 +92,10 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # passes and never the compute-matched one, so the bar is not tighter
     # than the dense LMs'. Set from the first M sweep.
     "loopformer":            _loss(2.8, 2.2),
+    # PROVISIONAL twin of transformer: same backbone and corpus plus the
+    # n-gram memory, so it should not need a looser bar. Set from the first M
+    # sweep (cloud paused).
+    "engram":                _loss(2.8, 2.2),
     # PROVISIONAL: the val-accuracy jump may or may not land inside the M step
     # budget (20k steps); at L (100k) the paper's setup reaches ~1.0. Finalize
     # from the first M sweep. Train loss drops fast, so the S trend check holds.

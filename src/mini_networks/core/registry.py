@@ -26,6 +26,7 @@ MODEL_NAMES: list[str] = [
     "kimi",
     "deepseek",
     "loopformer",
+    "engram",
     "grokking",
     "text_diffusion",
     "rpp_classifier",
@@ -109,6 +110,8 @@ def get_model_registry() -> dict:
     from mini_networks.models.alphazero.config import AlphaZeroConfig
     from mini_networks.models.alphazero.trainer import AlphaZeroTrainer, make_alphazero_dataloader
     from mini_networks.models.kimi.config import KimiConfig
+    from mini_networks.models.engram.config import EngramConfig
+    from mini_networks.models.engram.trainer import EngramTrainer
     from mini_networks.models.loopformer.config import LoopformerConfig
     from mini_networks.models.loopformer.trainer import LoopformerTrainer
     from mini_networks.models.kimi.trainer import KimiTrainer
@@ -200,6 +203,7 @@ def get_model_registry() -> dict:
         "mamba": (MambaConfig, MambaTrainer, make_mamba_dataloader),
         "kimi": (KimiConfig, KimiTrainer, make_transformer_dataloader),
         "loopformer": (LoopformerConfig, LoopformerTrainer, make_transformer_dataloader),
+        "engram": (EngramConfig, EngramTrainer, make_transformer_dataloader),
         "deepseek": (DeepseekConfig, DeepseekTrainer, make_transformer_dataloader),
         "grokking": (GrokkingConfig, GrokkingTrainer, make_grokking_dataloader),
         "text_diffusion": (TextDiffusionConfig, TextDiffusionTrainer, make_transformer_dataloader),

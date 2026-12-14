@@ -93,6 +93,7 @@ flowchart TD
     kimi("kimi")
     deepseek("deepseek")
     loopformer("loopformer")
+    engram("engram")
     grokking("grokking")
     rag("rag")
     rlhf("rlhf")
@@ -139,6 +140,7 @@ flowchart TD
     transformer --> deepseek
     moe --> deepseek
     transformer --> loopformer
+    transformer --> engram
     transformer --> grokking
     transformer --> rag
     transformer --> rlhf
