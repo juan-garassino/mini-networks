@@ -67,6 +67,16 @@ models/<name>/       config.py + model.py + trainer.py per model
                      eval_loss_no_memory, gate_mean, route_switch_rate.
                      loopformer + rayuela take n_prelude / n_coda: unshared
                      layers run once before / after the loop (default 0).
+                     grpo tunes its built-in small LM (default) or ANY trained
+                     zoo LM: base_model=<registry name> + init_from=<artifacts
+                     dir>; reward="heuristic" | "judge" (a classifier trained on
+                     real vs reference-model continuations; a second judge that
+                     is never the reward checks for reward hacking). The tuned
+                     run's config.yaml carries the base model's config
+                     (base_fields). rlhf/grpo/rl_rlhf_maze share
+                     rlhf.trainer.kl_to_reference (r - log r - 1); the old
+                     mean(log p_ref - log p) pushed the policy AWAY from its
+                     reference (fixed 2026-12-14, docs/10).
                      Family still planned: lejepa —
                      docs/superpowers/specs/2026-12-14-loopformer-family-design.md
 compositions/        multi-model pipelines (each exposes train/sample or compare)
@@ -156,6 +166,7 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
 - `make validate-s` — full S-tier check sweep (what CI runs)
 - `python main.py evaluate --model <name> --checkpoint <run>/artifacts` — rebuilds the config the run was trained with from `<run>/config.yaml` (tier, sizes), so M/L checkpoints evaluate on the data they were trained on; nano fallback when there is no config.yaml
 - `python main.py train --model <name> --fast_demo` — one nano training (run via `uv run python main.py …`)
+- `python main.py train --model <name> --set KEY=VALUE [--set …]` — set any field of the model's config (value read as YAML; unknown keys are an error), e.g. `--set text_file=data/spanish/cortazar.txt --set tokenizer_type=bpe --set bpe_vocab_size=1024`, or `--model grpo --set base_model=rayuela --set init_from=<run>/artifacts --set reward=judge`
 - **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 53 models: what it demonstrates · train command · gate metric to verify)
 - `python main.py sweep --check --fast_demo --models clip,gan --skip-compositions` — targeted gate
 - `python main.py serve` — FastAPI on :8000; playground at `/` (serves `playground/out`), API docs at `/docs`

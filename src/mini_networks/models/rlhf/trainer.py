@@ -62,6 +62,20 @@ def _log_probs_of_tokens(
     return -F.cross_entropy(logits, targets, reduction="none")  # [T-1]
 
 
+def kl_to_reference(log_probs_cur: torch.Tensor, log_probs_ref: torch.Tensor) -> torch.Tensor:
+    """Estimate of KL(policy || reference) from tokens the policy sampled:
+    r - log r - 1 with r = p_ref / p_policy (GRPO, arXiv 2402.03300, eq. 4).
+
+    Never negative, zero where the two models agree, and its gradient is zero
+    there too — so with no reward signal the policy stays where it started.
+    (Until 2026-12-14 this was mean(log p_ref - log p_policy), whose gradient
+    only ever raises the probability of the policy's own samples: it pushed
+    the policy AWAY from the reference.)
+    """
+    d = log_probs_ref - log_probs_cur
+    return (d.exp() - d - 1).mean()
+
+
 # ---------------------------------------------------------------------------
 # Trainer
 # ---------------------------------------------------------------------------
@@ -173,7 +187,7 @@ class RLHFTrainer(BaseTrainer):
                     log_probs_ref = _log_probs_of_tokens(ref_model, tokens)  # [T-1]
 
                 # Token-level KL divergence penalty
-                kl = (log_probs_ref - log_probs_cur).mean()
+                kl = kl_to_reference(log_probs_cur, log_probs_ref)
 
                 # PPO surrogate — reward broadcast to all tokens
                 r_tensor = torch.tensor(reward, dtype=torch.float32, device=config.device)

@@ -3,6 +3,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
+
+def portable_config(ConfigClass, fields: dict, device: str | None = None):
+    """A config from fields a run saved, minus what belongs to the machine
+    that trained it: device and paths come from here, not from there."""
+    fields = {k: v for k, v in fields.items()
+              if k not in ("device", "output_dir", "checkpoint_root", "data_root")}
+    if device:
+        fields["device"] = device
+    return ConfigClass(**fields)
+
+
+def config_from_yaml(ConfigClass, path: str | Path, device: str | None = None):
+    """The config a run saved with Logger.log_config (see portable_config)."""
+    return portable_config(ConfigClass, yaml.safe_load(Path(path).read_text()), device)
+
 
 def latest_run_dir(base_dir: str | Path) -> Path | None:
     root = Path(base_dir)

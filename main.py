@@ -63,6 +63,21 @@ def cmd_serve(args: argparse.Namespace) -> None:
     )
 
 
+def _config_overrides(pairs: list[str], ConfigClass) -> dict:
+    """`--set KEY=VALUE` pairs as config fields. Values are read as YAML, so
+    1024 is an int, true a bool and [1, 2] a list. An unknown key is an error
+    here because the config classes would silently ignore it."""
+    import yaml
+
+    overrides = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or key not in ConfigClass.model_fields:
+            raise SystemExit(f"--set {pair!r}: expected KEY=VALUE with KEY a field of {ConfigClass.__name__}")
+        overrides[key] = yaml.safe_load(value)
+    return overrides
+
+
 def cmd_train(args: argparse.Namespace) -> None:
     """Train a single model."""
     from mini_networks.colab.runners import run_model
@@ -90,6 +105,12 @@ def cmd_train(args: argparse.Namespace) -> None:
     extra["resume"] = args.resume
     if getattr(args, "run_name", None):
         extra["run_name"] = args.run_name
+    if getattr(args, "set", None):
+        from mini_networks.core.registry import get_model_registry
+
+        registry = get_model_registry()
+        if args.model in registry:
+            extra.update(_config_overrides(args.set, registry[args.model][0]))
 
     logger = run_model(args.model, fast_demo=args.fast_demo, **extra)
     console.print(f"[green]Done.[/green] Artifacts: {logger.artifacts_dir}")
@@ -124,18 +145,14 @@ def _eval_config(ConfigClass, checkpoint: str, device: str | None = None):
     """
     import yaml
 
+    from mini_networks.core.checkpoints import config_from_yaml
+
     saved = Path(checkpoint).resolve().parent / "config.yaml"
     try:
-        fields = yaml.safe_load(saved.read_text())
+        return config_from_yaml(ConfigClass, saved, device)
     except (OSError, yaml.YAMLError):
         log.warning("no readable %s: evaluating with a nano config", saved)
-        fields = {"fast_demo": True}
-    # paths and device belong to the machine that trained, not this one
-    for key in ("device", "output_dir", "checkpoint_root", "data_root"):
-        fields.pop(key, None)
-    if device:
-        fields["device"] = device
-    return ConfigClass(**fields)
+        return ConfigClass(fast_demo=True, **({"device": device} if device else {}))
 
 
 def cmd_evaluate(args: argparse.Namespace) -> None:
@@ -452,6 +469,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--checkpoint_root", default=os.path.join(os.getcwd(), "runs"))
     p_train.add_argument("--training_tier", choices=["S", "M", "L"], default="M")
     p_train.add_argument("--no-resume", dest="resume", action="store_false")
+    p_train.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                         help="Set any field of the model's config, e.g. --set tokenizer_type=bpe "
+                              "--set bpe_vocab_size=1024 (repeatable; the value is read as YAML)")
     p_train.add_argument("--run_name", default=None,
                          help="Explicit run name (else timestamp); becomes the MLflow run id")
     p_train.set_defaults(resume=True)
