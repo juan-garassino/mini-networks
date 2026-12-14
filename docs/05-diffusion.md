@@ -136,7 +136,8 @@ and a training step costs about what a step of a small text model costs.
   blocks (0.52 against 0.77 with noise).
 - **Data** (`core/data/gameboy.py`): a token is a distinct 8×8 picture. A
   screen is the camera's 20×18 window at every 2-tile player step inside a map,
-  with the map surrounded by its border block as in the game. Whole maps are
+  with the map surrounded, as in the game, by the edge of each connected
+  map (Route 1 above Pallet Town) and by its border block elsewhere. Whole maps are
   held out for testing, because neighbouring screens overlap almost entirely.
   The default `tile_source="synthetic"` draws a small world procedurally
   (grass, paths, water, trees, houses, rooms), so tests, the gate and cloud

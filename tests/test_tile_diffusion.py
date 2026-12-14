@@ -61,6 +61,10 @@ MAPS = {  # label: (const, tileset const, width, height, block ids, border)
     "TownC": ("TOWN_C", "FIELD", 2, 3, [1, 1, 0, 0, 2, 2], 1),
     "Hut": ("HUT", "ROOM", 2, 2, [0, 1, 1, 0], 1),
 }
+CONNECTIONS = {  # label: connection lines of its header (TownC: TownB above it one column left, TownA to its right one row up)
+    "TownC": ["connection north, TownB, TOWN_B, -1", "connection east, TownA, TOWN_A, -1"],
+    "TownB": ["connection south, Hut, HUT, 0"],     # another tileset: skipped, the border stays
+}
 
 
 def make_fake_pokered(root: Path) -> Path:
@@ -81,7 +85,8 @@ def make_fake_pokered(root: Path) -> Path:
         "gfx/blocksets/room.bst": bytes(sum(ROOM_BLOCKS, [])),
     }
     for label, (const, ts, w, h, blocks, border) in MAPS.items():
-        files[f"data/maps/headers/{label}.asm"] = f"\tmap_header {label}, {const}, {ts}\n\tend_map_header\n"
+        links = "".join(f"\t{line}\n" for line in CONNECTIONS.get(label, []))
+        files[f"data/maps/headers/{label}.asm"] = f"\tmap_header {label}, {const}, {ts}\n{links}\tend_map_header\n"
         files[f"data/maps/objects/{label}.asm"] = f"{label}_Object:\n\tdb ${border:x} ; border block\n"
         binaries[f"maps/{label}.blk"] = bytes(blocks)
     for path, text in files.items():
@@ -143,6 +148,32 @@ class TestPokeredReader:
         assert town.grid.shape == (8 + 2 * gb.MARGIN, 12 + 2 * gb.MARGIN)
         assert (town.grid[:4, :4] == border).all()
         assert (town.grid[-4:, -4:] == border).all()
+
+    def test_connected_maps_show_in_the_margin(self, fake_world):
+        world, extra, _ = fake_world
+        town = next(m for m in world.maps if m.name == "TownC")
+
+        def block(r, c):                                  # padded block (r, c) of TownC as pictures
+            return town.grid[4 * r: 4 * r + 4, 4 * c: 4 * c + 4]
+
+        def picture(b):
+            return np.array(world.blocks[0][b]).reshape(4, 4)
+
+        border = picture(1)
+        # TownC is 3x2 blocks at padded rows 3-5, columns 3-4.
+        # TownB (2x2: [2, 2], [0, 1]) above it, one column left: padded rows 1-2, columns 2-3
+        assert (block(1, 2) == picture(2)).all() and (block(1, 3) == picture(2)).all()
+        assert (block(2, 2) == picture(0)).all() and (block(2, 3) == picture(1)).all()
+        # TownA (2x3: [0, 1, 2], [1, 0, 2]) to the east, one row up: padded rows 2-3, columns 5-7
+        assert (block(2, 5) == picture(0)).all() and (block(2, 6) == picture(1)).all()
+        assert (block(3, 5) == picture(1)).all() and (block(3, 7) == picture(2)).all()
+        # everything else in the margin is still the border block
+        for r, c in [(0, 3), (2, 4), (1, 4), (0, 5), (4, 5), (3, 2), (8, 4)]:
+            assert (block(r, c) == border).all(), (r, c)
+        assert (block(3, 3) == picture(1)).all() and (block(5, 4) == picture(2)).all()   # the map itself
+        assert extra["connections"] == 2 and extra["skipped_connections"] == ["TownB south Hut"]
+        town_b = next(m for m in world.maps if m.name == "TownB")
+        assert (town_b.grid[4 * 5: 4 * 6, 4 * 4: 4 * 5] == np.array(world.blocks[0][0]).reshape(4, 4)).all()  # border 0
 
     def test_a_short_block_file_is_padded_with_the_border(self):
         with tempfile.TemporaryDirectory() as tmp:

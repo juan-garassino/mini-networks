@@ -89,11 +89,36 @@ class _Pictures:
         return np.stack(self.pictures)
 
 
-def expand_map(block_ids: np.ndarray, blocks: list[list[int]], border: int) -> np.ndarray:
-    """Block ids [h, w] -> picture grid with the border margin on every side."""
+def connect(padded: np.ndarray, h: int, w: int, direction: str, target: np.ndarray, offset: int) -> None:
+    """Copy a connected map's edge into the margin, as the game does: the
+    target sits beyond `direction`, shifted `offset` blocks along that edge.
+    padded is the [h + 6, w + 6] block grid; only margin cells change."""
+    m = MARGIN // BLOCK
+    th, tw = target.shape
+    if direction in ("north", "south"):
+        rows = np.arange(th) + (m - th if direction == "north" else m + h)
+        cols = np.arange(tw) + m + offset
+    else:
+        rows = np.arange(th) + m + offset
+        cols = np.arange(tw) + (m - tw if direction == "west" else m + w)
+    in_rows = (rows >= 0) & (rows < h + 2 * m)
+    in_cols = (cols >= 0) & (cols < w + 2 * m)
+    inside = np.zeros_like(padded, dtype=bool)
+    inside[m: m + h, m: m + w] = True
+    r, c = np.meshgrid(rows[in_rows], cols[in_cols], indexing="ij")
+    keep = ~inside[r, c]
+    padded[r[keep], c[keep]] = target[np.ix_(in_rows, in_cols)][keep]
+
+
+def expand_map(block_ids: np.ndarray, blocks: list[list[int]], border: int,
+               connections: list[tuple[str, np.ndarray, int]] = ()) -> np.ndarray:
+    """Block ids [h, w] -> picture grid with a 3-block margin on every side:
+    the border block, except where a connected map's edge shows."""
     h, w = block_ids.shape
     padded = np.full((h + 2 * MARGIN // BLOCK, w + 2 * MARGIN // BLOCK), border, dtype=np.int64)
     padded[MARGIN // BLOCK: MARGIN // BLOCK + h, MARGIN // BLOCK: MARGIN // BLOCK + w] = block_ids
+    for direction, target, offset in connections:
+        connect(padded, h, w, direction, target, offset)
     table = np.array(blocks, dtype=np.int64).reshape(-1, BLOCK, BLOCK)
     tiles = table[padded]                                   # [H, W, 4, 4]
     return tiles.transpose(0, 2, 1, 3).reshape(padded.shape[0] * BLOCK, padded.shape[1] * BLOCK)
@@ -233,12 +258,14 @@ def read_pokered(source: str | Path) -> tuple[TileWorld, dict]:
         blocks.append(ts_blocks)
         allowed_sets.append({pid for b in ts_blocks for pid in b} | set(ids))
 
-    maps, short = [], []
+    parsed, short = [], []
     for header in tree.list("data/maps/headers"):
-        m = re.search(r"map_header\s+(\w+),\s*(\w+),\s*(\w+)", tree.text(header))
+        text = tree.text(header)
+        m = re.search(r"map_header\s+(\w+),\s*(\w+),\s*(\w+)", text)
         if not m:
             continue
         label, const, ts_const = m.groups()
+        links = re.findall(r"^\s*connection\s+(north|south|west|east),\s*(\w+),\s*\w+,\s*(-?\d+)", text, re.M)
         w, h = sizes[const]
         ts = ts_consts.index(ts_const)
         raw = np.frombuffer(tree.read(map_files[label]), dtype=np.uint8)
@@ -249,8 +276,19 @@ def read_pokered(source: str | Path) -> tuple[TileWorld, dict]:
             # whatever follows in the ROM): the missing cells get the border block
             short.append(f"{label} {len(raw)}/{w * h}")
             raw = np.concatenate([raw, np.full(max(0, w * h - len(raw)), border, dtype=np.uint8)])[: w * h]
-        grid = expand_map(raw.reshape(h, w).astype(np.int64), blocks[ts], border)
-        maps.append(GameMap(label, ts, grid, h, w))
+        parsed.append((label, ts, raw.reshape(h, w).astype(np.int64), border, links))
+
+    # the margin shows each connected neighbour's edge (block ids drawn with
+    # this map's own blockset, as the game copies ids, not pictures)
+    # (a neighbour with another tileset is skipped: its block ids mean nothing
+    # in this blockset; in Red that is only Route22 <-> Route23)
+    by_label = {label: (ts, ids) for label, ts, ids, _, _ in parsed}
+    maps, n_links, skipped = [], 0, []
+    for label, ts, ids, border, links in parsed:
+        conns = [(d, by_label[t][1], int(o)) for d, t, o in links if t in by_label and by_label[t][0] == ts]
+        skipped += [f"{label} {d} {t}" for d, t, _ in links if t in by_label and by_label[t][0] != ts]
+        n_links += len(conns)
+        maps.append(GameMap(label, ts, expand_map(ids, blocks[ts], border, conns), *ids.shape))
 
     tiles = pictures.array()
     allowed = np.zeros((len(ts_labels), len(tiles)), dtype=bool)
@@ -261,7 +299,10 @@ def read_pokered(source: str | Path) -> tuple[TileWorld, dict]:
              len(maps), len(names), len(tiles), missing_tiles)
     if short:
         log.info("pokered: block files shorter than their map, padded with the border block: %s", ", ".join(short))
+    log.info("pokered: %d map connections drawn into the margins", n_links)
     return TileWorld(tiles, names, allowed, blocks, maps), {"source_commit": tree.commit(),
+                                                            "connections": n_links,
+                                                            "skipped_connections": skipped,
                                                             "block_tiles_past_image": missing_tiles,
                                                             "short_block_files": short}
 

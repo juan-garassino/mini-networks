@@ -42,7 +42,9 @@ core/
                      synthetic_world (drawn tiles; the default, built on first
                      use) write data/gameboy/<source>/{tiles,allowed}.npy +
                      screens_{train,test}.npz + world.json; whole maps held
-                     out; block_validity / nearest_distance / render helpers.
+                     out; each map's 3-block margin shows its connected
+                     neighbours' edges (border block elsewhere, as in the
+                     game); block_validity / nearest_distance / render helpers.
                      Pokémon data stays local (gitignored), never committed,
                      never registered or served by the public app
   logging/logger.py  Logger → runs/<name>/<ts>/{metrics.jsonl,config.yaml,artifacts/}
