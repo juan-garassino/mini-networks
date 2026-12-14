@@ -56,6 +56,14 @@ class TransformerTrainer(BaseTrainer):
             **ffn_kwargs,
         ).to(config.device)
 
+    def _loss(self, model, x: torch.Tensor, y: torch.Tensor, vocab_size: int) -> tuple[torch.Tensor, dict[str, float]]:
+        """One training step's loss. Returns (loss, named parts logged per epoch).
+
+        The one place a subclass changes the objective (see models/loopformer).
+        """
+        logits, aux = model(x)
+        return F.cross_entropy(logits.view(-1, vocab_size), y.view(-1)) + aux, {}
+
     def train(self, config: BaseConfig, dataloader: DataLoader, logger: Logger) -> None:
         assert isinstance(config, TransformerConfig)
 
@@ -77,18 +85,21 @@ class TransformerTrainer(BaseTrainer):
         for epoch in range(config.effective_epochs):
             model.train()
             total_loss = 0.0
+            totals: dict[str, float] = {}
             for x, y in dataloader:
                 x = x.to(config.device)
                 y = y.to(config.device)
-                logits, aux = model(x)
-                loss = F.cross_entropy(logits.view(-1, actual_vocab_size), y.view(-1)) + aux
+                loss, parts = self._loss(model, x, y, actual_vocab_size)
                 optimizer.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 optimizer.step()
                 total_loss += loss.item()
-            avg = total_loss / max(1, len(dataloader))
-            logger.log_metrics(epoch, {"loss": avg, "epoch": epoch})
+                for key, value in parts.items():
+                    totals[key] = totals.get(key, 0.0) + value
+            n = max(1, len(dataloader))
+            avg = total_loss / n
+            logger.log_metrics(epoch, {"loss": avg, "epoch": epoch, **{k: v / n for k, v in totals.items()}})
             log.info(f"  epoch {epoch}  loss {avg:.4f}")
 
         torch.save(model.state_dict(), logger.artifact_path("model.pt"))

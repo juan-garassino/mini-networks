@@ -92,12 +92,19 @@ flowchart TD
     moe("moe")
     kimi("kimi")
     deepseek("deepseek")
+    loopformer("loopformer")
     grokking("grokking")
     rag("rag")
     rlhf("rlhf")
     grpo("grpo")
     dpo("dpo")
     sam("sam")
+    wgan("wgan")
+    vqvae("vqvae")
+    cyclegan("cyclegan")
+    swin("swin")
+    convlstm("convlstm")
+    dcrnn("dcrnn")
     classifier --> resnet
     transformer --> vit
     classifier --> vit
@@ -131,6 +138,7 @@ flowchart TD
     mamba --> kimi
     transformer --> deepseek
     moe --> deepseek
+    transformer --> loopformer
     transformer --> grokking
     transformer --> rag
     transformer --> rlhf
@@ -139,6 +147,15 @@ flowchart TD
     rlhf --> dpo
     segmentation --> sam
     transformer --> sam
+    gan --> wgan
+    vae --> vqvae
+    gan --> cyclegan
+    vit --> swin
+    transformer --> swin
+    rnn --> convlstm
+    classifier --> convlstm
+    gnn --> dcrnn
+    rnn --> dcrnn
 ```
 
 ## Worked examples: molecules in the wild

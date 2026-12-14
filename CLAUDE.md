@@ -1,6 +1,6 @@
 # CLAUDE.md — mini_networks
 
-Educational ML lab: 50 models and 23 cross-model compositions sharing one
+Educational ML lab: 51 models and 23 cross-model compositions sharing one
 runtime contract, one data registry, one logging format, and one quality gate.
 Owner-facing reference lab with a graphical **playground** (Observatory).
 Nano S-tier runs locally (CPU) for the gate/dev; **M/L training runs on GCP
@@ -28,6 +28,8 @@ core/
   sweep_report.py    CheckResult + report.{md,json} writers (stdlib-only)
   checkpoints.py     latest_run_dir / find_resumable_run
   data/registry.py   get_dataset/get_dataloader — MNIST task modes, text, audio, tabular
+                     (text files: contiguous split, train = first 90%, any other
+                     split = last 10% — LM eval_loss is held-out since 2026-12-14)
   logging/logger.py  Logger → runs/<name>/<ts>/{metrics.jsonl,config.yaml,artifacts/}
   logging/mlflow_sink.py  optional env-gated MLflow mirror (MN_MLFLOW_TRACKING_URI);
                      Logger dual-writes; ended by Logger.close() + atexit net
@@ -38,6 +40,14 @@ core/
 models/<name>/       config.py + model.py + trainer.py per model
                      (kimi + deepseek are mini frontier LMs — arXiv 2607.24653 /
                      2606.19348 — on the transformer text lineage; see docs/06)
+                     loopformer = mini LoopFormer (arXiv 2602.11451): 2 shared
+                     blocks x 8 loops, (t, dt) conditioning, objective
+                     CE(full) + 0.1 CE(short) + 0.1 MSE(short, stopgrad full);
+                     its trainer overrides only TransformerTrainer._loss (the
+                     one objective hook: returns (loss, parts logged per
+                     epoch)); evaluate adds eval_loss_m<M> per loop budget.
+                     First of a planned family (engram, rayuela, lejepa) —
+                     docs/superpowers/specs/2026-12-14-loopformer-family-design.md
 compositions/        multi-model pipelines (each exposes train/sample or compare)
 web/                 read-layer: metrics.py (pivot) + sources.py (Local/MLflow/
                      Composite RunSource) + model_catalog.py — reader of the contract
@@ -124,7 +134,7 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
 - `make test` — fast suite (slow marker deselected via addopts)
 - `make validate-s` — full S-tier check sweep (what CI runs)
 - `python main.py train --model <name> --fast_demo` — one nano training (run via `uv run python main.py …`)
-- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 50 models: what it demonstrates · train command · gate metric to verify)
+- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 51 models: what it demonstrates · train command · gate metric to verify)
 - `python main.py sweep --check --fast_demo --models clip,gan --skip-compositions` — targeted gate
 - `python main.py serve` — FastAPI on :8000; playground at `/` (serves `playground/out`), API docs at `/docs`
 - `MN_MLFLOW_TRACKING_URI=<tracker> python main.py pull-champions [--models a,b]` — download every Production `mini-<model>` checkpoint to `runs/champions/`; `/infer/<model>` then serves them by default (needs the `cloud` extra + GCS read access)

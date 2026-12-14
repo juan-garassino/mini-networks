@@ -86,6 +86,12 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # M cloud sweep sets honest bands.
     "kimi":                  _loss(2.8, 2.2),
     "deepseek":              _loss(2.8, 2.2),
+    # PROVISIONAL twin of moe/mamba: full-depth eval_loss on HELD-OUT text
+    # (the last 10% — the split fix landed with this model). The paper's own
+    # result is that a loop beats its parameter-matched stack only from ~4
+    # passes and never the compute-matched one, so the bar is not tighter
+    # than the dense LMs'. Set from the first M sweep.
+    "loopformer":            _loss(2.8, 2.2),
     # PROVISIONAL: the val-accuracy jump may or may not land inside the M step
     # budget (20k steps); at L (100k) the paper's setup reaches ~1.0. Finalize
     # from the first M sweep. Train loss drops fast, so the S trend check holds.

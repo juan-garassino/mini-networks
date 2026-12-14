@@ -120,6 +120,34 @@ V4 keeps attention but **compresses the KV cache along the sequence**:
 The pair is the curriculum payload: two frontier labs, three shared problems
 (attention cost, residual bottleneck, sparse FFN), two different answers each.
 
+### Mini LoopFormer — `src/mini_networks/models/loopformer/` (registry: `loopformer`)
+
+Every model above stacks *different* layers. LoopFormer (ICLR 2026, arXiv
+2602.11451) applies the **same** `k=2` blocks `L=8` times: 16 block calls of
+compute for the parameters of a 2-layer model. Plain looped models only work at
+the depth they were trained at; LoopFormer makes depth **elastic**:
+
+- **A pass knows where it is.** The loop is a trajectory through time
+  `t ∈ [0, 1]`. Each pass gets `t` (how far along) and `Δt` (how big a step it
+  takes), embedded and turned into a gate and a scale on both sublayers:
+  `x += gate · f(rms(x) · (1 + scale))`.
+- **Short trajectories must land where the full one lands.** Every step runs
+  the full trajectory (8 steps of 1/8) and one random shorter one (say
+  `[3/8, 1/8, 4/8]`) on the same batch:
+  `CE(full) + 0.1·CE(short) + 0.1·MSE(h_short, stopgrad(h_full))`.
+  That is the whole objective, and it is why the model still works when you ask
+  for 2 or 4 passes at inference (`{"loops": M}` in `infer`).
+- **What to look at.** Training logs `ce_full`, `ce_short` and `consistency`
+  per epoch; evaluation reports `eval_loss` at full depth plus `eval_loss_m1`,
+  `_m2`, `_m4`, `_m8`, the loss at each budget. The paper's own honest result:
+  the loop beats a same-parameter stack only from about 4 passes, and never the
+  same-compute stack. Compare against `transformer` at `n_layers=2` and `16`.
+
+The consistency term is a latent-prediction objective (predict a target
+representation, stop-gradient on the target), which is as close to a JEPA as
+this language lineage gets; the standalone JEPA lives with the self-supervised
+vision models.
+
 ### Text Diffusion (LLaDA-mini) — `src/mini_networks/models/text_diffusion/` (registry: `text_diffusion`)
 
 The anti-autoregressive counterpoint (LLaDA, arXiv 2502.09992): the SAME nano
@@ -145,6 +173,10 @@ The quality gate (`core/evalspec.py`) holds all three to a cross-entropy `eval_l
 threshold on char-level text: transformer ≤ 2.6 (M) / 2.0 (L); rnn and mamba ≤ 2.8 (M)
 / 2.2 (L) — attention earns its keep with a tighter bar.
 
+`eval_loss` is measured on the **last 10% of the text, which no model trains
+on** (since 2026-12-14; before that the text datasets ignored `split` and every
+LM was scored on its own training windows).
+
 ## Try it
 
 ```bash
@@ -153,12 +185,13 @@ uv run python main.py train --model rnn --fast_demo
 uv run python main.py train --model mamba --fast_demo
 uv run python main.py train --model kimi --fast_demo
 uv run python main.py train --model deepseek --fast_demo
+uv run python main.py train --model loopformer --fast_demo
 uv run python main.py train --model text_diffusion --fast_demo
 ```
 
 ## Latest results
 
-<!-- results:start items=rnn,transformer,mamba,kimi,deepseek,text_diffusion -->
+<!-- results:start items=rnn,transformer,mamba,kimi,deepseek,loopformer,text_diffusion -->
 
 _Latest sweep: tier S on cpu_
 
