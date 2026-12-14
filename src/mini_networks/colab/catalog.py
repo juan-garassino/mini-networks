@@ -87,6 +87,7 @@ DESCRIPTIONS = {
     "swin":                          "Swin Transformer: windowed + shifted-window attention hierarchy on MNIST",
     "convlstm":                      "ConvLSTM: spatio-temporal next-frame prediction on Moving-MNIST",
     "dcrnn":                         "DCRNN: graph diffusion convolution + GRU for sensor-graph time-series forecasting",
+    "tile_diffusion":                "Tile diffusion: Game Boy screens drawn tile by tile by masked diffusion (synthetic world, or Pokémon Red locally)",
     "clip_guided_diffusion":         "CLIP + Diffusion — text-guided image generation",
     "transformer_clip_diffusion":    "Transformer + CLIP + Diffusion — LM steers generation",
     "gan_diffusion_comparison":      "GAN vs Diffusion — side-by-side educational comparison",
@@ -137,6 +138,7 @@ CATEGORY["cyclegan"] = "Vision / Multimodal"
 CATEGORY["swin"] = "Vision / Multimodal"
 CATEGORY["convlstm"] = "Vision / Multimodal"
 CATEGORY["dcrnn"] = "Graphs"
+CATEGORY["tile_diffusion"] = "Vision / Multimodal"
 CATEGORY["alphazero"] = "RL / Alignment"
 CATEGORY["vision_embed"] = "Vision / Multimodal"
 CATEGORY["text_seq2seq"] = "Language"

@@ -1,6 +1,6 @@
 # CLAUDE.md — mini_networks
 
-Educational ML lab: 53 models and 23 cross-model compositions sharing one
+Educational ML lab: 54 models and 23 cross-model compositions sharing one
 runtime contract, one data registry, one logging format, and one quality gate.
 Owner-facing reference lab with a graphical **playground** (Observatory).
 Nano S-tier runs locally (CPU) for the gate/dev; **M/L training runs on GCP
@@ -36,6 +36,15 @@ core/
                      tokenizer_type="bpe": models/transformer/tokenizer.py, byte
                      pairs merged inside words only; use a small vocabulary on a
                      small corpus, e.g. bpe_vocab_size=1024 on 2M characters)
+  data/gameboy.py    Game Boy screens as 20x18 grids of tile-picture ids for
+                     tile_diffusion: read_pokered (pret/pokered disassembly,
+                     read at HEAD via git show, never the working tree) and
+                     synthetic_world (drawn tiles; the default, built on first
+                     use) write data/gameboy/<source>/{tiles,allowed}.npy +
+                     screens_{train,test}.npz + world.json; whole maps held
+                     out; block_validity / nearest_distance / render helpers.
+                     Pokémon data stays local (gitignored), never committed,
+                     never registered or served by the public app
   logging/logger.py  Logger → runs/<name>/<ts>/{metrics.jsonl,config.yaml,artifacts/}
   logging/mlflow_sink.py  optional env-gated MLflow mirror (MN_MLFLOW_TRACKING_URI);
                      Logger dual-writes; ended by Logger.close() + atexit net
@@ -77,6 +86,11 @@ models/<name>/       config.py + model.py + trainer.py per model
                      rlhf.trainer.kl_to_reference (r - log r - 1); the old
                      mean(log p_ref - log p) pushed the policy AWAY from its
                      reference (fixed 2026-12-14, docs/10).
+                     tile_diffusion = text_diffusion on a Game Boy tile grid:
+                     [tileset] + 360 tiles, row+col embeddings, drawing limited
+                     to the tileset's pictures, pinned tiles (inpaint/scroll);
+                     same LLaDA loss. evaluate adds infill_acc vs
+                     infill_baseline, block_validity, novelty (docs/05).
                      Family still planned: lejepa —
                      docs/superpowers/specs/2026-12-14-loopformer-family-design.md
 compositions/        multi-model pipelines (each exposes train/sample or compare)
@@ -166,8 +180,9 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
 - `make validate-s` — full S-tier check sweep (what CI runs)
 - `python main.py evaluate --model <name> --checkpoint <run>/artifacts` — rebuilds the config the run was trained with from `<run>/config.yaml` (tier, sizes), so M/L checkpoints evaluate on the data they were trained on; nano fallback when there is no config.yaml
 - `python main.py train --model <name> --fast_demo` — one nano training (run via `uv run python main.py …`)
+- `python main.py gameboy build --source <pret/pokered checkout>` — extract Pokémon Red screens into `data/gameboy/pokered/` (then `train --model tile_diffusion --set tile_source=pokered`); `--source synthetic` rebuilds the synthetic world
 - `python main.py train --model <name> --set KEY=VALUE [--set …]` — set any field of the model's config (value read as YAML; unknown keys are an error), e.g. `--set text_file=data/spanish/cortazar.txt --set tokenizer_type=bpe --set bpe_vocab_size=1024`, or `--model grpo --set base_model=rayuela --set init_from=<run>/artifacts --set reward=judge`
-- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 53 models: what it demonstrates · train command · gate metric to verify)
+- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 54 models: what it demonstrates · train command · gate metric to verify)
 - `python main.py sweep --check --fast_demo --models clip,gan --skip-compositions` — targeted gate
 - `python main.py serve` — FastAPI on :8000; playground at `/` (serves `playground/out`), API docs at `/docs`
 - `MN_MLFLOW_TRACKING_URI=<tracker> python main.py pull-champions [--models a,b]` — download every Production `mini-<model>` checkpoint to `runs/champions/`; `/infer/<model>` then serves them by default (needs the `cloud` extra + GCS read access)

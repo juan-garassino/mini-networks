@@ -307,7 +307,9 @@ def save_model_showcase(name: str, trainer, config, dataloader_fn, dest: str | P
         lines.append(f"dataloader error: {e}")
 
     try:
-        if name in SAMPLERS:
+        if name == "tile_diffusion":
+            lines += trainer.write_showcase(config, dl, dest)
+        elif name in SAMPLERS:
             out = trainer.infer(config, {"n_samples": _GRID_MAX, "seed": config.seed, "sample": _GRID_MAX})
             _dump_generic(out, dest, lines)
             if name == "vae" and batch is not None:

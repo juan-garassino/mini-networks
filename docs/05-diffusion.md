@@ -108,3 +108,50 @@ _Latest sweep: tier S on cpu_
 
 > Diffusion is not images-only: `text_diffusion` (chapter 06) applies the same
 > corrupt-and-denoise idea to language via token masking (LLaDA, arXiv 2502.09992).
+
+## Tile diffusion: Game Boy screens drawn tile by tile
+
+`tile_diffusion` (`models/tile_diffusion/`) is `text_diffusion` moved onto a
+grid. A Game Boy background is 20×18 tiles of 8×8 pixels in 4 shades, each
+taken from one tileset (Pokémon Red's hold at most 96 pictures), and the game
+paints maps with 4×4-tile blocks. So a screen is 360 picture ids. The model
+picks tiles, not pixels: every screen it draws is one the hardware could show,
+and a training step costs about what a step of a small text model costs.
+
+- **Objective**: the LLaDA bound unchanged. Hide each tile with probability
+  t ~ U(t_min, 1), predict the hidden tiles, weight by 1/t. One idea, one loss.
+- **What the grid changes**: the sequence is `[tileset] + 360 tiles`; positions
+  are a row embedding plus a column embedding; drawing is limited to the
+  chosen tileset's pictures; known tiles can be pinned. Pinning gives
+  **inpainting** and **scrolling** (shift the screen, draw only the new
+  columns) without any extra training.
+- **Data** (`core/data/gameboy.py`): a token is a distinct 8×8 picture. A
+  screen is the camera's 20×18 window at every 2-tile player step inside a map,
+  with the map surrounded by its border block as in the game. Whole maps are
+  held out for testing, because neighbouring screens overlap almost entirely.
+  The default `tile_source="synthetic"` draws a small world procedurally
+  (grass, paths, water, trees, houses, rooms), so tests, the gate and cloud
+  sweeps never need a game.
+- **Pokémon Red** (opt-in, local only): `python main.py gameboy build --source
+  <pret/pokered checkout>` reads the disassembly's maps, blocksets and
+  tilesets at `HEAD` (working-tree edits are ignored) into the gitignored
+  `data/gameboy/pokered/`: 223 maps, 24 tilesets, 1,149 distinct pictures,
+  87,876 training and 7,064 held-out screens (24 maps held out). Nothing
+  from the game is committed. Runs trained on it stay out of the model
+  registry and the public app.
+- **Evidence** (`evaluate`, on held-out maps):
+  - `eval_loss`: masked CE at t=0.5 (the gate metric, its own unit);
+  - `infill_acc` beside `infill_baseline`: half the tiles hidden, filled in one
+    shot, against copying the nearest visible tile (a strong baseline on maps);
+  - on freshly drawn screens, `block_validity` is the best share, over the 16
+    ways to lay a 4×4 grid, of cells that are real blocks of the tileset (real
+    screens 1, random tiles about 0), and `novelty` is the share of screens
+    differing in more than 10% of tiles from every training screen (0 =
+    copying).
+- The showcase writes `real_vs_drawn.png`, `inpaint.png` and `scroll.png`.
+
+```bash
+uv run python main.py train --model tile_diffusion --fast_demo     # synthetic world
+uv run python main.py gameboy build --source ~/path/to/pokered     # once, local
+uv run python main.py train --model tile_diffusion --training_tier L --set tile_source=pokered
+```

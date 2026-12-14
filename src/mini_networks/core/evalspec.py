@@ -106,6 +106,12 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # PROVISIONAL: masked CE at t=0.5 over half the positions — its own unit,
     # NOT comparable to autoregressive eval_loss. Set from the first M sweep.
     "text_diffusion":        _loss(3.2, 2.6),
+    # PROVISIONAL, set on the default synthetic world (the gate never sees
+    # Pokémon Red): masked CE at t=0.5 over tile pictures, its own unit.
+    # evaluate() also reports infill_acc beside infill_baseline (copy the
+    # nearest visible tile), block_validity and novelty. Finalize from the
+    # first M sweep.
+    "tile_diffusion":        _loss(1.0, 0.5),
     # PROVISIONAL: mirrors the mobilenet/convnext band — the dual-pathway sum
     # should not cost accuracy on clean MNIST. Finalize from the first M sweep.
     "rpp_classifier":        _acc(0.80, 0.93),

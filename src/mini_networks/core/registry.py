@@ -62,6 +62,7 @@ MODEL_NAMES: list[str] = [
     "swin",
     "convlstm",
     "dcrnn",
+    "tile_diffusion",
 ]
 
 
@@ -99,6 +100,8 @@ def get_model_registry() -> dict:
     from mini_networks.models.grokking.trainer import GrokkingTrainer, make_grokking_dataloader
     from mini_networks.models.text_diffusion.config import TextDiffusionConfig
     from mini_networks.models.text_diffusion.trainer import TextDiffusionTrainer
+    from mini_networks.models.tile_diffusion.config import TileDiffusionConfig
+    from mini_networks.models.tile_diffusion.trainer import TileDiffusionTrainer, make_tile_diffusion_dataloader
     from mini_networks.models.rpp_classifier.config import RPPClassifierConfig
     from mini_networks.models.rpp_classifier.trainer import RPPClassifierTrainer, make_rpp_classifier_dataloader
     from mini_networks.models.gnn.config import GNNConfig
@@ -243,4 +246,5 @@ def get_model_registry() -> dict:
         "swin": (SwinConfig, SwinTrainer, make_swin_dataloader),
         "convlstm": (ConvLSTMConfig, ConvLSTMTrainer, make_convlstm_dataloader),
         "dcrnn": (DCRNNConfig, DCRNNTrainer, make_dcrnn_dataloader),
+        "tile_diffusion": (TileDiffusionConfig, TileDiffusionTrainer, make_tile_diffusion_dataloader),
     }

@@ -94,7 +94,7 @@ def _run_model_inference_probe(model: str, trainer: Any, config: Any, dataloader
         output = trainer.infer(config, batch[0][:1])
     elif model in {"simclr", "dino", "vision_embed"}:
         output = trainer.infer(config, {"images": batch[0][:1]})
-    elif model in {"diffusion", "gan", "pixelcnn", "tabular_diffusion"}:
+    elif model in {"diffusion", "gan", "pixelcnn", "tabular_diffusion", "tile_diffusion"}:
         output = trainer.infer(config, {"n_samples": 1})
     elif model in {"transformer", "moe", "mamba", "kimi", "deepseek", "loopformer", "engram", "rayuela", "text_diffusion", "rnn", "rlhf", "grpo", "dpo"}:
         output = trainer.infer(config, {"prompt": "To be", "max_new_tokens": 8})

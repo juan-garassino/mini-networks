@@ -98,6 +98,7 @@ MECHANISMS: dict[str, Mechanism] = {
     "cycle-consistency":         Mechanism("unpaired translation via cycle loss + PatchGAN + image pool (CycleGAN)", f"{SRC}/models/cyclegan/model.py"),
     "shifted-window-attention":  Mechanism("windowed + cyclically-shifted local attention hierarchy (Swin)", f"{SRC}/models/swin/model.py"),
     "convolutional-recurrence":  Mechanism("LSTM gates as convolutions over a spatial state (ConvLSTM)", f"{SRC}/models/convlstm/model.py"),
+    "tileset-constrained-unmasking": Mechanism("masked diffusion over a 2-D tile grid, drawing only the tileset's pictures", f"{SRC}/models/tile_diffusion/model.py"),
     "graph-diffusion-recurrence": Mechanism("GRU gates as dual random-walk graph diffusion convolutions (DCRNN)", f"{SRC}/models/dcrnn/model.py"),
 }
 
@@ -172,6 +173,7 @@ MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     "swin":                  _d(("vit", "transformer"), ("shifted-window-attention",), "global attention made local + hierarchical"),
     "convlstm":              _d(("rnn", "classifier"), ("convolutional-recurrence",), "recurrence over spatial maps for video prediction"),
     "dcrnn":                 _d(("gnn", "rnn"), ("graph-diffusion-recurrence",), "message passing fused into recurrence for graph forecasting"),
+    "tile_diffusion":        _d(("text_diffusion",), ("tileset-constrained-unmasking",), "Game Boy screens drawn tile by tile"),
 }
 
 # composition name -> models it composes (whole-model reuse, one level above molecules)
