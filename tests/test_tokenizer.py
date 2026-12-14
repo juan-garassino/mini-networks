@@ -126,6 +126,27 @@ class TestSaveLoad:
         assert new.encode("a h") == [97, 32, 104]
 
 
+class TestCharDecode:
+    def test_the_character_numbered_zero_is_not_dropped(self, tmp_path):
+        from mini_networks.core.data.registry import TextFileDataset
+        from mini_networks.models.transformer.tokenizer import CharTokenizer
+
+        path = tmp_path / "t.txt"
+        path.write_text("uno\ndos tres\n" * 40, encoding="utf-8")
+        tok = TextFileDataset(str(path), seq_len=8).tokenizer
+        assert tok.stoi["\n"] == 0
+        assert tok.decode(tok.encode("uno\ndos")) == "uno\ndos"
+        tok.save(str(tmp_path / "tok.json"))
+        assert CharTokenizer.load(str(tmp_path / "tok.json")).decode(tok.encode("tres\nuno")) == "tres\nuno"
+
+    def test_padding_is_still_skipped_when_no_character_owns_zero(self):
+        from mini_networks.models.transformer.tokenizer import CharTokenizer
+
+        tok = CharTokenizer.from_text("abc")
+        assert 0 not in tok.stoi.values()
+        assert tok.decode([0] + tok.encode("cab") + [0]) == "cab"
+
+
 class TestCanonicalIds:
     def test_case_folds_and_half_characters_stay_apart(self):
         tok = trained()

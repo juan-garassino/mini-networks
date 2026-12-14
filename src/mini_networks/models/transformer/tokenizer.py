@@ -182,7 +182,9 @@ class CharTokenizer:
         return [self.stoi.get(c, self.PAD) for c in text]
 
     def decode(self, ids: list[int]) -> str:
-        return "".join(self.itos.get(i, "") for i in ids if i != self.PAD)
+        # id 0 is padding only when no character owns it: a vocabulary built by
+        # TextFileDataset numbers its characters from 0 (usually the line break)
+        return "".join(self.itos[i] for i in ids if i in self.itos and self.itos[i] != "<PAD>")
 
     def save(self, path: str) -> None:
         with open(path, "w") as f:
