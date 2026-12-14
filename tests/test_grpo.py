@@ -319,6 +319,21 @@ class TestTrainerDefaultPath:
             out = fresh.infer(config, {"prompt": "the quick", "max_new_tokens": 8})
             assert out["generated"].startswith("the quick") and 0.0 <= out["reward"] <= 1.0
 
+    @pytest.mark.parametrize("accuracy, warns", [(0.5, True), (0.59, True), (0.9, False)])
+    def test_a_judge_near_chance_is_called_out(self, caplog, accuracy, warns):
+        class FixedAccuracy(GRPOTrainer):
+            def _train_judges(self, config, ref, ids, prompt_len, max_new, vocab_size):
+                judge = Judge(vocab_size, prompt_len + max_new)
+                return judge, judge, {"judge_accuracy": accuracy, "check_accuracy": 0.9}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._config(tmp, reward="judge")
+            trainer, logger = FixedAccuracy(), Logger(run_name="weak", output_dir=tmp)
+            with caplog.at_level("WARNING", logger="mini_networks.models.grpo.trainer"):
+                trainer.train(config, make_grpo_dataloader(config, "train"), logger)
+            warned = any("cannot tell real text from generated" in r.getMessage() for r in caplog.records)
+            assert warned is warns
+
     def test_judge_reward_trains_a_judge_and_an_independent_check(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = self._config(tmp, reward="judge")

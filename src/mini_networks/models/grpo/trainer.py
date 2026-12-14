@@ -29,6 +29,11 @@ from mini_networks.models.rlhf.trainer import (
 
 log = logging.getLogger(__name__)
 
+# A judge under this held-out accuracy is close to a coin flip. On 2026-12-14 a
+# judge at 0.47 was maximised to reward 1.00 in 200 iterations while the policy
+# collapsed into capital-letter gibberish (held-out 1.95 -> 2.58 bits/char).
+WEAK_JUDGE = 0.6
+
 
 def response_log_probs(model, tokens: torch.Tensor, prompt_len: int) -> torch.Tensor:
     """log p(token | everything before it) for the response tokens only:
@@ -244,6 +249,12 @@ class GRPOTrainer(RLHFTrainer):
         if config.reward == "judge":
             log.info("  [GRPO] training the judge and its check")
             self.judge, check, self.report = self._train_judges(effective, ref, ids, prompt_len, max_new, vocab_size)
+            log.info("  [GRPO] held-out accuracy: judge %.3f, check %.3f",
+                     self.report["judge_accuracy"], self.report["check_accuracy"])
+            if self.report["judge_accuracy"] < WEAK_JUDGE:
+                log.warning("  [GRPO] the judge cannot tell real text from generated (accuracy %.3f): "
+                            "its reward is noise and the policy will learn that noise. "
+                            "Raise judge_examples / judge_steps.", self.report["judge_accuracy"])
         self.report.update(self._score("before", ref, effective, report_prompts, max_new, check))
 
         # no weight decay: the reference is the only thing pulling the policy back
