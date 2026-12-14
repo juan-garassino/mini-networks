@@ -201,8 +201,19 @@ Diffusion Transformer (Peebles & Xie, arXiv 2212.09748) at DiT-S/8 sizes
   half a screen apart (10 columns, 9 rows), left to right and top to bottom.
   Each window knows what is already drawn: nothing, its left half, its top
   half, or both. That is exactly the L and strip cases from training.
-- **Schedule.** Cosine noise schedule (it reaches pure noise at any chain
-  length, so the tier caps are safe), epsilon prediction, DDIM sampling.
+- **Schedule.** A cosine schedule (it reaches pure noise at any chain length,
+  so the tier caps are safe), shifted toward noise (`noise_shift=4`, every
+  level's signal-to-noise ratio divided by 16, as in "simple diffusion" and
+  SD3). An 8×8 patch averages 64 pixels, so a tile keeps its identity under
+  noise that buries single pixels. On the plain schedule, almost no training
+  happens at levels where the layout is still undecided. After about 5k steps
+  on Pokémon Red, those weights drew correct tiles in no layout: a bag of
+  tiles.
+- **Sampling.** Epsilon prediction, ancestral steps (`eta=1`, 250 steps),
+  classifier-free guidance 3 on the tileset. Measured on those same weights:
+  plain DDIM at guidance 1 gave 0.3% exact game tiles, these settings 89%.
+  On the synthetic world at M tier, shift plus these settings raised exact
+  tiles from 0.35 to 0.76 and real 4×4 blocks from 0.04 to 0.21.
 - **EMA warmup.** The averaged weights warm up as (1+step)/(10+step), up to
   0.999. Without that, a short M run scored weights that were still mostly
   their zero init: held-out 0.65 against 0.022 for the raw weights.

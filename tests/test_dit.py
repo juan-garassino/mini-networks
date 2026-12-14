@@ -73,8 +73,21 @@ class TestModel:
 
     def test_the_cosine_chain_ends_in_pure_noise_at_any_length(self):
         for steps in (25, 200, 1000):
-            abar = CosineDiffusion(steps).abar
-            assert (abar[1:] < abar[:-1]).all() and abar[-1] < 1e-3 and abar[0] > 0.99
+            plain = CosineDiffusion(steps).abar
+            assert (plain[1:] < plain[:-1]).all() and plain[-1] < 1e-3 and plain[0] > 0.99
+            shifted = CosineDiffusion(steps, shift=4.0).abar          # its first level: the ratio test below
+            assert (shifted[1:] < shifted[:-1]).all() and shifted[-1] < 1e-3
+
+    def test_the_shift_divides_every_signal_to_noise_ratio(self):
+        plain, shifted = CosineDiffusion(1000).abar.double(), CosineDiffusion(1000, shift=4.0).abar.double()
+        ratio = (shifted / (1 - shifted)) / (plain / (1 - plain))
+        assert torch.allclose(ratio[:-1], torch.full_like(ratio[:-1], 1 / 16), rtol=1e-3)
+
+    def test_the_trainer_uses_the_configured_shift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = _config(tmp, noise_shift=2.5)
+            got = DiTTrainer._diffusion(config).abar
+            assert torch.equal(got, CosineDiffusion(config.effective_timesteps, shift=2.5).abar)
 
     def test_the_loss_only_counts_pixels_to_draw(self):
         x0 = torch.zeros(2, 1, H, W)

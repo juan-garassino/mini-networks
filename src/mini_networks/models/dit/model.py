@@ -125,15 +125,23 @@ class DiT(nn.Module):
 
 
 class CosineDiffusion:
-    """Gaussian diffusion with the cosine schedule over `steps` noise levels."""
+    """Gaussian diffusion with the cosine schedule over `steps` noise levels,
+    shifted toward noise: every level's signal-to-noise ratio is divided by
+    shift**2 (Hoogeboom et al. 2023, "simple diffusion"; SD3's timestep
+    shift). The cosine schedule was made for small images. An 8x8 patch
+    averages 64 pixels, so a tile keeps its identity under noise that buries
+    single pixels, and without the shift almost no training happens at the
+    noise levels where the layout is still undecided."""
 
-    def __init__(self, steps: int, device: str | torch.device = "cpu"):
+    def __init__(self, steps: int, device: str | torch.device = "cpu", shift: float = 1.0):
         self.steps = steps
         s = 0.008
         x = torch.linspace(0, steps, steps + 1, dtype=torch.float64)
         f = torch.cos(((x / steps) + s) / (1 + s) * math.pi / 2) ** 2
         betas = (1 - f[1:] / f[:-1]).clamp(max=0.999)
-        self.abar = torch.cumprod(1 - betas, dim=0).float().to(device)    # [steps], abar[t] after step t
+        abar = torch.cumprod(1 - betas, dim=0)
+        snr = abar / (1 - abar) / shift ** 2
+        self.abar = (snr / (1 + snr)).float().to(device)                 # [steps], abar[t] after step t
 
     def level(self, t: torch.Tensor) -> torch.Tensor:
         """Noise level on DiT's 0..1000 scale, whatever the chain length."""

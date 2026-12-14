@@ -133,6 +133,10 @@ class DiTTrainer(BaseTrainer):
             return torch.autocast("cuda", dtype=torch.bfloat16)
         return contextlib.nullcontext()
 
+    @staticmethod
+    def _diffusion(config: DiTConfig) -> CosineDiffusion:
+        return CosineDiffusion(config.effective_timesteps, config.device, config.noise_shift)
+
     def _tileset_id(self, value) -> int:
         return self.world["tilesets"].index(value) if isinstance(value, str) else int(value)
 
@@ -145,7 +149,7 @@ class DiTTrainer(BaseTrainer):
         self._take_world(dataloader.dataset)
         net = self._build(config)
         ema = self.model = copy.deepcopy(net).requires_grad_(False).eval()
-        diffusion = CosineDiffusion(config.effective_timesteps, config.device)
+        diffusion = self._diffusion(config)
         optimizer = torch.optim.AdamW(net.parameters(), lr=config.learning_rate, weight_decay=0.0)
         logger.log_config(config.model_dump())
         log.info("  [dit] %s: %d training screens, %d tilesets, %.2fM parameters, %d noise levels",
@@ -200,7 +204,7 @@ class DiTTrainer(BaseTrainer):
     def _heldout_loss(self, config: DiTConfig, dataloader: DataLoader) -> float:
         """Masked epsilon MSE with seeded masks, noise levels and noise."""
         model = self.model
-        diffusion = CosineDiffusion(config.effective_timesteps, config.device)
+        diffusion = self._diffusion(config)
         tiles = self._tiles(config.device)
         g, rng = torch.Generator().manual_seed(0), np.random.default_rng(0)
         total, n = 0.0, 0
@@ -223,7 +227,7 @@ class DiTTrainer(BaseTrainer):
               keep: torch.Tensor | None = None) -> torch.Tensor:
         """Draw screens [B, 144, 160] shades (uint8, CPU). known [B, 144, 160]
         shades and keep [B, 18, 20] tiles say what is already there."""
-        diffusion = CosineDiffusion(config.effective_timesteps, config.device)
+        diffusion = self._diffusion(config)
         H, W = ROWS * PATCH, COLS * PATCH
         out = []
         for start in range(0, len(tileset), 64):

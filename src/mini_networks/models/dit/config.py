@@ -29,10 +29,14 @@ class DiTConfig(BaseConfig):
     ema_decay: float = 0.999      # DiT uses 0.9999 over 400k steps; ours run tens of thousands (warmed up from 0.1)
 
     timesteps: int = 1000         # noise levels in training; effective_timesteps caps per tier
-    sample_steps: int = 100       # DDIM steps when drawing (at most effective_timesteps)
-    eta: float = 0.0              # 0 = deterministic DDIM, 1 = ancestral
+    noise_shift: float = 4.0      # every level's SNR / shift**2: more training where the layout is undecided
+    # Sampling, from Pokémon Red weights after ~5k steps (2026-12-15): DDIM
+    # (eta 0) at guidance 1 gave 0.3% exact game tiles, guidance 3 with
+    # ancestral steps (eta 1, 250 steps) gave 89%.
+    sample_steps: int = 250       # steps when drawing (at most effective_timesteps)
+    eta: float = 1.0              # 0 = deterministic DDIM, 1 = ancestral
     class_dropout: float = 0.1    # tileset label hidden this often, for classifier-free guidance
-    guidance: float = 1.0         # 1 = plain conditional sampling
+    guidance: float = 3.0         # classifier-free guidance on the tileset (1 = off)
 
     heldout_every: int = 0        # >0: score held-out maps every N epochs and keep the best EMA weights
     eval_samples: int = 128       # screens drawn by evaluate() (tier-capped)

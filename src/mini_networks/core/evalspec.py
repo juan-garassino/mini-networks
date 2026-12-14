@@ -115,12 +115,13 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     "tile_diffusion":        _loss(0.1, 0.05),
     # Set on the synthetic world (the gate never sees Pokémon Red): held-out
     # masked epsilon MSE (pixels to draw only; seeded masks, levels, noise).
-    # Untrained 1.00 (S tier). One M run on an RTX 4090 (2026-12-15, 15
-    # epochs, ~765 steps): 0.022 with the EMA warmed up (0.65 before the
-    # warmup: the average was still mostly the untrained init). Bars leave
-    # ~4.5x / ~2x headroom over that single run. Not yet confirmed by a cloud
-    # M sweep.
-    "dit":                   _loss(0.1, 0.05),
+    # Untrained 1.00 (S tier). M runs on an RTX 4090 (2026-12-15, 15 epochs,
+    # ~765 steps): 0.022 on the plain cosine schedule (0.65 before the EMA
+    # warmup: the average was still mostly the untrained init); 0.0089 with
+    # the default noise_shift=4 (a different noise mix, so its own unit).
+    # Bars leave ~5.5x / ~2.8x headroom over the shifted run. Not yet
+    # confirmed by a cloud M sweep.
+    "dit":                   _loss(0.05, 0.025),
     # PROVISIONAL: mirrors the mobilenet/convnext band — the dual-pathway sum
     # should not cost accuracy on clean MNIST. Finalize from the first M sweep.
     "rpp_classifier":        _acc(0.80, 0.93),
