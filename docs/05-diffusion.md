@@ -125,6 +125,15 @@ and a training step costs about what a step of a small text model costs.
   chosen tileset's pictures; known tiles can be pinned. Pinning gives
   **inpainting** and **scrolling** (shift the screen, draw only the new
   columns) without any extra training.
+- **Which tiles to keep each round**: LLaDA keeps the tiles it is surest of.
+  On Pokémon Red that fails: the surest tile on an empty screen is the most
+  common pattern, and every copy of it makes the next copy surer, so whole
+  screens fill with one tile. Adding Gumbel noise to the confidence, annealed
+  to zero over the rounds (MaskGIT, `order_noise=1.0`), fixes it. At epoch 4
+  of the Pokémon run: overworld 1.0 distinct tiles per screen with pure
+  confidence, 9.8 with noise, 19.6 with a random order (real screens 28.3).
+  The random order gives more variety, but fewer of its 4×4 areas are real
+  blocks (0.52 against 0.77 with noise).
 - **Data** (`core/data/gameboy.py`): a token is a distinct 8×8 picture. A
   screen is the camera's 20×18 window at every 2-tile player step inside a map,
   with the map surrounded by its border block as in the game. Whole maps are
@@ -147,7 +156,10 @@ and a training step costs about what a step of a small text model costs.
     ways to lay a 4×4 grid, of cells that are real blocks of the tileset (real
     screens 1, random tiles about 0), and `novelty` is the share of screens
     differing in more than 10% of tiles from every training screen (0 =
-    copying).
+    copying);
+  - `distinct_tiles` beside `distinct_tiles_real`: different tiles per drawn
+    screen, against the same count on held-out screens. A screen of one
+    repeated block scores `block_validity` 1, and this number exposes it.
 - The showcase writes `real_vs_drawn.png`, `inpaint.png` and `scroll.png`.
 
 ```bash

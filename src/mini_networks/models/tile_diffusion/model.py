@@ -76,13 +76,16 @@ class TileDiffusionModel(nn.Module):
 
     @torch.no_grad()
     def generate(self, tileset: torch.Tensor, allowed: torch.Tensor, known: torch.Tensor | None = None,
-                 steps: int = 32, temperature: float = 1.0) -> torch.Tensor:
+                 steps: int = 32, temperature: float = 1.0, order_noise: float = 1.0) -> torch.Tensor:
         """Draw screens [B, H, W].
 
         tileset [B] ids; allowed [n_tilesets, n_pictures] bool; known [B, H, W]
         with -1 where the tile is to be drawn (None: draw everything). Each
         round samples every hidden tile from the tileset's pictures and keeps
-        the most confident share; known tiles never change."""
+        share whose confidence is highest after adding Gumbel noise scaled by
+        order_noise, annealed to 0 by the last round. Without the noise the
+        surest tile wins every round and the screen fills with copies of it.
+        Known tiles never change."""
         self.eval()
         B, HW = tileset.shape[0], self.height * self.width
         screens = torch.full((B, HW), self.mask_id, dtype=torch.long, device=tileset.device)
@@ -98,7 +101,11 @@ class TileDiffusionModel(nn.Module):
             logits = self(x)[:, 1:] / max(temperature, 1e-6)
             probs = F.softmax(logits.masked_fill(~legal, float("-inf")), dim=-1)
             sampled = torch.multinomial(probs.view(-1, self.n_pictures), 1).view(B, HW)
-            conf = probs.gather(-1, sampled.unsqueeze(-1)).squeeze(-1).masked_fill(~hidden, -1.0)
+            conf = probs.gather(-1, sampled.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12).log()
+            if order_noise > 0:
+                gumbel = -torch.log(-torch.log(torch.rand_like(conf).clamp(1e-9, 1 - 1e-9)))
+                conf = conf + order_noise * (1 - step / steps) * gumbel
+            conf = conf.masked_fill(~hidden, float("-inf"))
             rounds_left = steps - step
             for b in range(B):
                 n_hidden = int(hidden[b].sum())

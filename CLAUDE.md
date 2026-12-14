@@ -89,8 +89,11 @@ models/<name>/       config.py + model.py + trainer.py per model
                      tile_diffusion = text_diffusion on a Game Boy tile grid:
                      [tileset] + 360 tiles, row+col embeddings, drawing limited
                      to the tileset's pictures, pinned tiles (inpaint/scroll);
-                     same LLaDA loss. evaluate adds infill_acc vs
-                     infill_baseline, block_validity, novelty (docs/05).
+                     same LLaDA loss; each round keeps tiles by confidence +
+                     annealed Gumbel noise (order_noise; pure confidence
+                     collapses a screen into one tile). evaluate adds
+                     infill_acc vs infill_baseline, block_validity, novelty,
+                     distinct_tiles vs distinct_tiles_real (docs/05).
                      Family still planned: lejepa —
                      docs/superpowers/specs/2026-12-14-loopformer-family-design.md
 compositions/        multi-model pipelines (each exposes train/sample or compare)

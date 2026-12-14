@@ -68,6 +68,12 @@ def nearest_visible_fill(screens: torch.Tensor, hidden: torch.Tensor) -> torch.T
     return torch.where(flat_hidden, filled, screens.flatten(1)).view(B, H, W)
 
 
+def distinct_tiles(screens: np.ndarray) -> float:
+    """Mean number of different tiles per screen. A screen of one repeated
+    block can score block_validity 1; this number shows the collapse."""
+    return float(np.mean([len(np.unique(s)) for s in screens]))
+
+
 def to_images(screens: torch.Tensor, tiles: np.ndarray) -> torch.Tensor:
     """[B, H, W] picture ids -> [B, 1, 8H, 8W] floats in [0, 1] (white = 1)."""
     return torch.stack([torch.from_numpy(gameboy.render(s, tiles)).float() / 255.0
@@ -135,7 +141,8 @@ class TileDiffusionTrainer(BaseTrainer):
     def evaluate(self, config: BaseConfig, dataloader: DataLoader, logger: Logger) -> dict:
         """On held-out maps: masked CE at t=0.5 (eval_loss), one-shot infill
         accuracy against the copy-the-nearest-visible-tile baseline, and,
-        on freshly drawn screens, block_validity and novelty."""
+        on freshly drawn screens, block_validity, novelty and distinct_tiles
+        (beside distinct_tiles_real, the same count on the held-out screens)."""
         assert isinstance(config, TileDiffusionConfig)
         ds = dataloader.dataset
         if self.model is None:
@@ -172,7 +179,8 @@ class TileDiffusionTrainer(BaseTrainer):
     def _score_drawings(self, config: TileDiffusionConfig, ds: TileScreens) -> dict:
         n = config.limit_steps(config.eval_samples, s_cap=4, m_cap=64)
         rng = np.random.default_rng(config.seed)
-        tilesets = rng.choice(ds.tileset, size=n) if len(ds) else rng.integers(0, len(self.world["tilesets"]), n)
+        picked = rng.choice(len(ds), size=n) if len(ds) else None
+        tilesets = ds.tileset[picked] if len(ds) else rng.integers(0, len(self.world["tilesets"]), n)
         torch.manual_seed(config.seed)
         drawn = self._draw(config, torch.from_numpy(tilesets.astype(np.int64))).numpy()
         train_screens, train_tilesets = self._training_screens(config)
@@ -182,7 +190,11 @@ class TileDiffusionTrainer(BaseTrainer):
             validity.append(gameboy.block_validity(mine, self.world["blocks"][ts]))
             distance.append(gameboy.nearest_distance(mine, train_screens[train_tilesets == ts]))
         validity, distance = np.concatenate(validity), np.concatenate(distance)
-        return {"block_validity": float(validity.mean()), "novelty": float((distance > NOVEL).mean())}
+        out = {"block_validity": float(validity.mean()), "novelty": float((distance > NOVEL).mean()),
+               "distinct_tiles": distinct_tiles(drawn)}
+        if len(ds):
+            out["distinct_tiles_real"] = distinct_tiles(ds.screens[picked])
+        return out
 
     # ------------------------------------------------------------------
     # Drawing
@@ -196,7 +208,8 @@ class TileDiffusionTrainer(BaseTrainer):
             part = None if known is None else known[start:start + 64].to(config.device)
             out.append(self.model.generate(tileset[start:start + 64].to(config.device), allowed, part,
                                            steps=config.effective_timesteps,
-                                           temperature=config.temperature if temperature is None else temperature).cpu())
+                                           temperature=config.temperature if temperature is None else temperature,
+                                           order_noise=config.order_noise).cpu())
         return torch.cat(out)
 
     def _tileset_id(self, value) -> int:

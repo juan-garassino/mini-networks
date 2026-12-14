@@ -100,7 +100,7 @@ come from `core/taxonomy.py`.
 | rayuela | The one network: LoopFormer's block + n-gram memory re-read each pass + routed experts | `rayuela` | eval_loss (+ eval_loss_m*, eval_loss_no_memory, gate_mean, route_switch_rate) |
 | grokking | Delayed generalization on modular division (a/b mod 97) | `grokking` | accuracy |
 | text_diffusion | LLaDA-mini: masked-diffusion char-LM, iterative unmasking | `text_diffusion` | eval_loss |
-| tile_diffusion | Game Boy screens drawn tile by tile by masked diffusion (synthetic world; Pokémon Red locally) | `tile_diffusion` | eval_loss (+ infill_acc vs infill_baseline, block_validity, novelty) |
+| tile_diffusion | Game Boy screens drawn tile by tile by masked diffusion (synthetic world; Pokémon Red locally) | `tile_diffusion` | eval_loss (+ infill_acc vs infill_baseline, block_validity, novelty, distinct_tiles vs distinct_tiles_real) |
 | rpp_classifier | Residual Pathway Priors: equivariance as a soft prior | `rpp_classifier` | accuracy |
 | gnn | Graph convolutional network: node classification on an SBM | `gnn` | accuracy |
 | sam | Mini SAM: promptable segmentation — clicks choose which digit | `sam` | eval_iou |

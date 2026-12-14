@@ -22,6 +22,7 @@ from mini_networks.models.tile_diffusion.model import TileDiffusionModel
 from mini_networks.models.tile_diffusion.trainer import (
     TileDiffusionTrainer,
     make_tile_diffusion_dataloader,
+    distinct_tiles,
     nearest_visible_fill,
 )
 
@@ -188,6 +189,14 @@ class TestScreens:
 
 
 class TestScores:
+    def test_distinct_tiles_counts_different_tiles_per_screen(self):
+        one = np.zeros((2, 18, 20), dtype=np.int64)
+        assert distinct_tiles(one) == 1.0
+        mixed = one.copy()
+        mixed[0, 0, :3] = [1, 2, 3]
+        mixed[1, 5, 5] = 7
+        assert distinct_tiles(mixed) == (4 + 2) / 2
+
     def test_real_screens_are_valid_and_random_tiles_are_not(self):
         world = gb.synthetic_world()
         real = np.concatenate([gb.map_screens(m) for m in world.maps if m.tileset == 0])[:40]
@@ -252,6 +261,33 @@ class TestModel:
         assert (out[:, :, :10] == known[:, :, :10]).all()
         assert (out < 13).all()
 
+    def test_each_round_keeps_a_noisy_choice_not_just_the_surest_tiles(self):
+        class Ramp(TileDiffusionModel):
+            """Every tile prefers picture 0, more surely the further down the
+            screen it is; records what each round could see."""
+            def __init__(self):
+                super().__init__(n_pictures=13, n_tilesets=2, d_model=16, n_heads=2, n_layers=1, d_ff=32, dropout=0.0)
+                self.seen = []
+
+            def forward(self, tokens):
+                self.seen.append(tokens.clone())
+                logits = torch.zeros(*tokens.shape, self.n_pictures)
+                logits[..., 0] = torch.linspace(4, 12, tokens.shape[1])
+                return logits
+
+        surest = set(range(360 - 100, 360))
+        allowed = torch.ones(2, 13, dtype=torch.bool)
+        kept = {}
+        for noise in (0.0, 1.0):
+            torch.manual_seed(0)
+            model = Ramp()
+            model.generate(torch.tensor([0]), allowed, steps=4, order_noise=noise)
+            after_first = model.seen[1][0, 1:] != model.mask_id
+            assert int(after_first.sum()) == 90
+            kept[noise] = set(after_first.nonzero().flatten().tolist())
+        assert kept[0.0] <= surest
+        assert len(kept[1.0] & surest) < 60
+
     def test_positions_are_two_dimensional(self):
         model = _model()
         assert model.row_embed.num_embeddings == 18 and model.col_embed.num_embeddings == 20
@@ -275,7 +311,8 @@ class TestTrainer:
             trainer, logger = TileDiffusionTrainer(), Logger(run_name="tiles", output_dir=tmp)
             trainer.train(config, make_tile_diffusion_dataloader(config, "train"), logger)
             metrics = trainer.evaluate(config, make_tile_diffusion_dataloader(config, "test"), logger)
-            assert set(metrics) == {"eval_loss", "infill_acc", "infill_baseline", "block_validity", "novelty"}
+            assert set(metrics) == {"eval_loss", "infill_acc", "infill_baseline", "block_validity", "novelty",
+                                    "distinct_tiles", "distinct_tiles_real"}
             assert all(np.isfinite(v) for v in metrics.values())
             first = trainer.infer(config, {"n_samples": 2, "tileset": "room", "seed": 3})
             assert first["images"].shape == (2, 1, 144, 160) and first["tilesets"] == ["room", "room"]
@@ -310,6 +347,22 @@ class TestTrainer:
         assert strip.shape == (18, 20 + 2 * 6)
         assert (seen[0][:, :14] == screen[:, 6:]).all() and (seen[0][:, 14:] == -1).all()
         assert (strip[:, :20] == screen).all() and (strip[:, 20:] == 99).all()
+
+    def test_drawing_uses_the_configured_order_noise(self):
+        class Recorder:
+            def __init__(self):
+                self.noise = []
+
+            def generate(self, tileset, allowed, known=None, steps=32, temperature=1.0, order_noise=1.0):
+                self.noise.append(order_noise)
+                return torch.zeros(len(tileset), 18, 20, dtype=torch.long)
+
+        trainer = TileDiffusionTrainer()
+        trainer.model, trainer.allowed = Recorder(), np.ones((2, 13), dtype=bool)
+        for noise in (0.0, 0.7):
+            with tempfile.TemporaryDirectory() as tmp:
+                trainer._draw(_config(tmp, order_noise=noise), torch.tensor([0, 1]))
+        assert trainer.model.noise == [0.0, 0.7]
 
     def test_showcase_writes_three_pictures(self):
         with tempfile.TemporaryDirectory() as tmp:

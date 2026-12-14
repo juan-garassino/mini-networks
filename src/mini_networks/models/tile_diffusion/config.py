@@ -31,4 +31,8 @@ class TileDiffusionConfig(BaseConfig):
     mask_ratio_min: float = 0.05  # t ~ U(min, 1); avoids the 1/t blow-up at t -> 0
     timesteps: int = 32           # reveal rounds when drawing; effective_timesteps caps per tier
     temperature: float = 1.0
+    # Noise on each tile's confidence when a round chooses which drawn tiles to
+    # keep, annealed to 0 over the rounds (MaskGIT). 0 keeps the most confident
+    # tiles, and on Pokémon Red that collapses a screen into one repeated tile.
+    order_noise: float = 1.0
     eval_samples: int = 256       # screens drawn by evaluate() for block_validity / novelty (tier-capped)
