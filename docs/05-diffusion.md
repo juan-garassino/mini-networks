@@ -231,6 +231,22 @@ Diffusion Transformer (Peebles & Xie, arXiv 2212.09748) at DiT-S/8 sizes
   The showcase adds `extend.png`, `world_<tileset>.png` and `new_tiles.png`
   (invented tiles beside their nearest game tile).
 
+First Pokémon Red run (2026-12-15, RTX 4090, 50 epochs, ~34k steps, 82 min of
+training). Same sampler for every row; held-out maps; real
+screens give 0.99 for pairs and 15.0 distinct tiles:
+
+| weights | eval_loss | tile_pairs_seen | seam_pairs_seen | exact_tiles | block_validity |
+|---|---|---|---|---|---|
+| plain cosine, epoch 8 | 0.0168 | 0.70 | 0.71 | 0.71 | 0.09 |
+| noise_shift 4, epoch 8 | 0.0083 | 0.78 | 0.79 | 0.76 | 0.21 |
+| noise_shift 4, epoch 50 | 0.0022 | 0.97 | 0.92 | 1.00 | 0.67 |
+
+The loss columns are not comparable across rows with different schedules.
+Novelty is 0.88: one drawn screen in eight is within 10% of a training
+screen. Grown 72×80-tile worlds keep 97–99% of their tile pairs seen in the
+game. Starting from an empty canvas, they lean toward wide open grass.
+Seeded with a real screen, they grow towns, houses, the sea and tree lines.
+
 ```bash
 uv run python main.py train --model dit --fast_demo                       # synthetic world
 uv run python main.py train --model dit --training_tier L --set tile_source=pokered --set heldout_every=2
