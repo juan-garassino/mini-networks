@@ -25,12 +25,16 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class Mechanism:
+    """An atomic mechanism: a one-line description plus the file that implements it."""
+
     description: str
     home: str  # repo-relative path to the file that implements it
 
 
 @dataclass(frozen=True)
 class ModelTaxon:
+    """A model's place in the DAG: its level, introduced mechanisms and parent models."""
+
     level: str                                  # "elementary" | "derived"
     introduces: tuple[str, ...] = ()            # mechanism names (may be empty for derived)
     builds_on: tuple[str, ...] = ()             # parent model names (empty iff elementary)
@@ -92,14 +96,22 @@ MECHANISMS: dict[str, Mechanism] = {
     "direct-preference-loss":    Mechanism("DPO: preference pairs without an explicit reward model", f"{SRC}/models/dpo/trainer.py"),
     "promptable-decoding":       Mechanism("clicks/boxes select WHICH mask to produce (SAM)", f"{SRC}/models/sam/model.py"),
     "two-way-attention":         Mechanism("prompt tokens and image tokens attend to each other", f"{SRC}/models/sam/model.py"),
+    "wasserstein-critic":        Mechanism("Wasserstein critic + weight clipping + n_critic schedule (WGAN)", f"{SRC}/models/wgan/model.py"),
+    "discrete-latent-quantization": Mechanism("codebook nearest-neighbour + straight-through estimator (VQ-VAE)", f"{SRC}/models/vqvae/model.py"),
+    "cycle-consistency":         Mechanism("unpaired translation via cycle loss + PatchGAN + image pool (CycleGAN)", f"{SRC}/models/cyclegan/model.py"),
+    "shifted-window-attention":  Mechanism("windowed + cyclically-shifted local attention hierarchy (Swin)", f"{SRC}/models/swin/model.py"),
+    "convolutional-recurrence":  Mechanism("LSTM gates as convolutions over a spatial state (ConvLSTM)", f"{SRC}/models/convlstm/model.py"),
+    "graph-diffusion-recurrence": Mechanism("GRU gates as dual random-walk graph diffusion convolutions (DCRNN)", f"{SRC}/models/dcrnn/model.py"),
 }
 
 
 def _e(introduces: tuple[str, ...], note: str = "") -> ModelTaxon:
+    """Shorthand for an elementary (atom) taxon."""
     return ModelTaxon(level="elementary", introduces=introduces, note=note)
 
 
 def _d(builds_on: tuple[str, ...], introduces: tuple[str, ...] = (), note: str = "") -> ModelTaxon:
+    """Shorthand for a derived (molecule) taxon built on ``builds_on`` parents."""
     return ModelTaxon(level="derived", introduces=introduces, builds_on=builds_on, note=note)
 
 
@@ -162,6 +174,12 @@ MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     "dpo":                   _d(("rlhf",), ("direct-preference-loss",), "preferences without a reward model"),
     "sam":                   _d(("segmentation", "transformer"), ("promptable-decoding", "two-way-attention"),
                                 "the prompt chooses what to segment"),
+    "wgan":                  _d(("gan",), ("wasserstein-critic",), "Wasserstein distance + weight clipping fixes GAN mode collapse"),
+    "vqvae":                 _d(("vae",), ("discrete-latent-quantization",), "continuous latent replaced by a discrete codebook"),
+    "cyclegan":              _d(("gan",), ("cycle-consistency",), "two generators + cycle loss learn UNPAIRED translation"),
+    "swin":                  _d(("vit", "transformer"), ("shifted-window-attention",), "global attention made local + hierarchical"),
+    "convlstm":              _d(("rnn", "classifier"), ("convolutional-recurrence",), "recurrence over spatial maps for video prediction"),
+    "dcrnn":                 _d(("gnn", "rnn"), ("graph-diffusion-recurrence",), "message passing fused into recurrence for graph forecasting"),
 }
 
 # composition name -> models it composes (whole-model reuse, one level above molecules)
@@ -188,14 +206,17 @@ COMPOSITION_TAXONOMY: dict[str, tuple[str, ...]] = {
     "mode_connect":                 ("classifier",),
     "double_descent":               ("classifier",),
     "vlm":                          ("vit", "transformer"),
+    "gan_ada":                      ("gan",),
 }
 
 
 def atoms() -> list[str]:
+    """Names of elementary models (level "elementary"), in MODEL_TAXONOMY order."""
     return [n for n, t in MODEL_TAXONOMY.items() if t.level == "elementary"]
 
 
 def molecules() -> list[str]:
+    """Names of derived models (level "derived"), in MODEL_TAXONOMY order."""
     return [n for n, t in MODEL_TAXONOMY.items() if t.level == "derived"]
 
 
