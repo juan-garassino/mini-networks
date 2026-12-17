@@ -307,6 +307,8 @@ def tidy_line(line: str) -> str:
 
 def card_notes(lines: list[str]) -> list[str]:
     """Numbers before captions: the caption of a picture you're looking at says the least."""
+    # a card shows only the drawn half of a "real | drawn" sheet, so its caption says so
+    lines = [line.replace("left real held-out screen, right drawn with the same tileset", "screens drawn with the tilesets of real held-out ones") for line in lines]
     keep = [tidy_line(line) for line in lines if line.strip() and not line.startswith("saved") and not line.rstrip().endswith(".png") and "image grid" not in line]
     return sorted(keep, key=lambda line: ".png:" in line)
 
