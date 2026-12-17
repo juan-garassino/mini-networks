@@ -189,7 +189,7 @@ def test_progress_survives_a_crash_and_names_who_caused_it(tmp_path):
 def test_picked_models_exist_and_pictures_are_among_them():
     from mini_networks.core.registry import MODEL_NAMES
 
-    assert len(loop.PICKED) == 31 == len(set(loop.PICKED))
+    assert len(loop.PICKED) == 35 == len(set(loop.PICKED))
     assert set(loop.PICKED) <= set(MODEL_NAMES)
     assert set(loop.PICTURE_MODELS) <= set(loop.PICKED)
     assert set(loop.ROUND_TILE) <= set(loop.PICTURE_MODELS)
@@ -482,3 +482,44 @@ def test_a_session_becomes_a_book(tmp_path):
     out = prints.draw_session(session)
     assert sorted(p.name for p in out.iterdir()) == ["00-session.png", "book.pdf", "rl_maze.png", "vae.png"]
     assert all(p.stat().st_size > 1000 for p in out.iterdir())
+
+
+def test_on_cortazar_the_writing_models_read_the_books_and_answer_to_the_transformer(tmp_path):
+    import argparse
+    import json
+
+    args = argparse.Namespace(rounds=None, batch_size=None, lr=None, nano=False, corpus="cortazar", tier="L", root=str(tmp_path), seed=42)
+    config = loop.make_config(loop.Track(name="engram", device="cpu"), args, tmp_path)
+    assert config.dataset == "cortazar"
+    assert loop.make_config(loop.Track(name="gan", device="cpu"), args, tmp_path).dataset != "cortazar"
+    shakespeare = argparse.Namespace(**{**vars(args), "corpus": "shakespeare"})
+    assert loop.make_config(loop.Track(name="engram", device="cpu"), shakespeare, tmp_path).dataset != "cortazar"
+
+    assert loop.corpus_yardstick(tmp_path) is None
+    (tmp_path / "rounds.jsonl").write_text("\n".join(json.dumps(e) for e in [
+        {"model": "transformer", "round": 1, "loss": 2.0},
+        {"model": "transformer", "inference": True, "metric": "eval_loss", "value": 1.36},
+    ]) + "\n")
+    assert loop.corpus_yardstick(tmp_path) == 1.36
+
+
+def test_prints_name_the_transformer_as_the_bar_on_cortazar():
+    prints = _prints()
+    beaten = prints.Sheet(name="engram", folder=Path("."), quality=1.33, bar=1.36, bar_from="transformer", cleared=True, higher_is_better=False)
+    assert prints.verdict_words(beaten)[1] == "Beats the plain transformer: 1.36"
+    behind = prints.Sheet(name="mamba", folder=Path("."), quality=1.5, bar=1.36, bar_from="transformer", cleared=False, higher_is_better=False)
+    assert prints.verdict_words(behind)[0] == "×"
+    yardstick = prints.Sheet(name="transformer", folder=Path("."), quality=1.36, yardstick=True)
+    assert "yardstick" in prints.verdict_words(yardstick)[1]
+
+
+def test_game_boy_cards_show_the_drawn_screens(tmp_path):
+    from PIL import Image
+
+    sheet = Image.new("RGB", (656, 576), (0, 0, 0))   # two rows of real | gap | drawn, at 2x
+    for row in range(2):
+        sheet.paste((255, 255, 255), (336, row * 288, 656, row * 288 + 288))
+    path = tmp_path / "real_vs_drawn.png"
+    sheet.save(path)
+    tiles = loop.choose_tiles("dit", [tmp_path / "extend.png", path])
+    assert len(tiles) == 2 and all(t.size == (320, 288) and t.getextrema() == ((255, 255),) * 3 for t in tiles)

@@ -22,6 +22,12 @@ log = logging.getLogger(__name__)
 
 _GRID_MAX = 16
 _TEXT_PROMPT = "To be, or not to be"
+_PROMPTS = {"cortazar": "La Maga"}  # a prompt from the corpus the model read
+
+
+def text_prompt(config) -> str:
+    """The opening a text model continues: one from its own corpus."""
+    return _PROMPTS.get(getattr(config, "dataset", ""), _TEXT_PROMPT)
 _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif"}
 
 VISION_CLS = {"classifier", "resnet", "vit", "mobilenet", "convnext", "lora", "rpp_classifier"}
@@ -340,8 +346,8 @@ def save_model_showcase(name: str, trainer, config, dataloader_fn, dest: str | P
             out = trainer.infer(config, {"images": x} if name == "lora" else x)
             _pred_vs_true(out, batch[1], lines)
         elif name in TEXT_LMS:
-            out = trainer.infer(config, {"prompt": _TEXT_PROMPT, "max_new_tokens": 120})
-            lines.append(f"prompt: {_TEXT_PROMPT}")
+            out = trainer.infer(config, {"prompt": text_prompt(config), "max_new_tokens": 120})
+            lines.append(f"prompt: {text_prompt(config)}")
             _dump_generic(out, dest, lines)
         elif name == "rag":
             out = trainer.infer(config, {"query": _TEXT_PROMPT, "max_new_tokens": 120})

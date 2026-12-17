@@ -64,11 +64,13 @@ playground:
 	cd playground && npm run build   # → playground/out, served by `python main.py serve`
 
 COMPOSE := infra/compose/docker-compose.yml
+# what the writing models learn from: cortazar (data/spanish/authors/cortazar) or shakespeare
+CORPUS ?= cortazar
 AWAKE := $(shell command -v caffeinate >/dev/null && echo caffeinate -ims)  # macOS: don't sleep mid-train (the lid still has to stay open)
 
 train:
 	@$(MAKE) --no-print-directory mlflow || echo "No MLflow archive this session (is colima running?). Training goes on."
-	$(AWAKE) $(UV_RUN) python scripts/train_loop.py --steps 2000  # the 31 picked models, pictures first, then quickest first; text models capped at 2,000 batches a round
+	$(AWAKE) $(UV_RUN) python scripts/train_loop.py --steps 2000 --corpus $(CORPUS)  # the picked models, pictures first, then quickest first; text models capped at 2,000 batches a round
 
 train-pictures:
 	@$(MAKE) --no-print-directory mlflow || echo "No MLflow archive this session (is colima running?). Training goes on."
@@ -78,10 +80,10 @@ train-pictures-nano:
 	$(UV_RUN) python scripts/train_loop.py --nano --models pictures --rounds 5 --steps 40  # how the picture models will look in the terminal, about a minute; the pictures themselves stay rough
 
 train-nano:
-	$(UV_RUN) python scripts/train_loop.py --nano  # the picked models' logs and outputs, in a few minutes
+	$(UV_RUN) python scripts/train_loop.py --nano --corpus $(CORPUS)  # the picked models' logs and outputs, in a few minutes
 
 train-calibrate:
-	$(AWAKE) $(UV_RUN) python scripts/train_loop.py --calibrate  # time every model on GPU and CPU, estimate the full train
+	$(AWAKE) $(UV_RUN) python scripts/train_loop.py --calibrate --corpus $(CORPUS)  # time every model on GPU and CPU, estimate the full train
 
 TIER ?= L
 DATASET ?= mnist

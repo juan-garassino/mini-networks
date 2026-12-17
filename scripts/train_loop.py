@@ -25,6 +25,7 @@ because trainers report only once per epoch and some build their own loops.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gc
 import json
 import logging
@@ -150,12 +151,14 @@ def estimate_seconds(rate: float | None, batches_per_epoch: int, epochs: int, ru
 
 # what `make train` trains: the models where more budget has something to show. `--models all` is the whole zoo.
 # models whose output is a picture: they train first, and show how a sample improves round by round
-PICTURE_MODELS = ("unet_ae", "segmentation", "detection", "vae", "pixelcnn", "gan", "diffusion", "sam", "nerf", "simclr", "vision_embed", "clip", "dino")
+PICTURE_MODELS = ("unet_ae", "segmentation", "detection", "vae", "pixelcnn", "gan", "diffusion", "tile_diffusion", "dit", "sam", "nerf", "simclr", "vision_embed", "clip", "dino")
 # text models whose rounds are real passes: their writing is captured round by round too
-WRITING_MODELS = ("transformer", "moe", "mamba", "rnn", "text_diffusion", "engram", "looped_transformer", "compressed_attention", "delta_attention")
+WRITING_MODELS = ("transformer", "moe", "mamba", "rnn", "text_diffusion", "engram", "looped_transformer", "loopformer", "rayuela", "compressed_attention", "delta_attention")
+# its masked-token loss is another unit than next-token loss, so the transformer can't be its yardstick
+NOT_NEXT_TOKEN = ("text_diffusion",)
 PICKED = (
     *PICTURE_MODELS,
-    "transformer", "moe", "mamba", "rnn", "text_diffusion", "engram", "looped_transformer",
+    "transformer", "moe", "mamba", "rnn", "text_diffusion", "engram", "looped_transformer", "loopformer", "rayuela",
     "compressed_attention", "delta_attention", "grokking", "gnn", "alphazero",
     "rl_maze", "reinforce", "rlhf", "grpo", "dpo", "lora",
 )
@@ -168,6 +171,8 @@ TEXT_CARD_LINES = 6  # of what a model wrote; a game board or a list of sums can
 GRID_PAD = 2  # torchvision make_grid's default padding
 # what a card shows when a model saves more than one sheet, or several that read best interleaved
 CARD_PICTURES = {"vae": ("recon_pairs.png",), "segmentation": ("inputs.png", "masks.png"), "unet_ae": ("inputs.png", "recon.png"), "detection": ("boxes.png",), "nerf": ("turntable.png",)}
+# Game Boy models save rows of "real screen | gap | drawn screen": their cards show the drawn ones
+DRAWN_SHEETS = {"tile_diffusion": "real_vs_drawn.png", "dit": "real_vs_drawn.png"}
 # in a round-by-round strip: which tile of a model's card changes as it learns. Those past the
 # first show their input (tile 0) once, before the rounds
 ROUND_TILE = {"segmentation": 1, "unet_ae": 1, "vae": 1, "sam": 1, "simclr": 1, "vision_embed": 1, "dino": 1}
@@ -209,9 +214,21 @@ def tiles_of(path: str | Path) -> list[Any]:
     return [img]
 
 
+def drawn_screens(path: str | Path) -> list[Any]:
+    """The drawn screens of a "real | gap | drawn" sheet: 160 + 8 + 160 Game Boy pixels across, 144 down."""
+    from PIL import Image
+
+    img = Image.open(path).convert("RGB")
+    w, h = img.size
+    sw, sh = round(160 * w / 328), round(144 * w / 328)
+    return [img.crop((w - sw, y, w, y + sh)) for y in range(0, h - sh + 1, sh)]
+
+
 def choose_tiles(name: str, pictures: list[Path]) -> list[Any]:
     """The tiles a model's card shows. Most models save one sheet; some save several, or show best in pairs."""
     by_name = {p.name: p for p in pictures}
+    if DRAWN_SHEETS.get(name) in by_name:
+        return drawn_screens(by_name[DRAWN_SHEETS[name]])
     wanted = [by_name[n] for n in CARD_PICTURES.get(name, ()) if n in by_name] or pictures[:1]
     sheets = [tiles_of(p) for p in wanted]
     return [tile for group in zip_longest(*sheets) for tile in group if tile is not None]
@@ -411,6 +428,7 @@ class Track:
     metric_key: str | None = None
     quality: float | None = None
     bar: float | None = None
+    bar_from: str | None = None  # a model whose result is the bar (the transformer on Cortázar), else the gate's
     higher_is_better: bool = False
     error: str | None = None
 
@@ -681,6 +699,18 @@ def round_panel(t: Track, console_width: int) -> Panel:
     return Panel(Text.assemble((caption + "\n", DIM), fit_strip(tiles, inner)), title=f"[bold {LILAC}]{t.name}, round by round[/]", title_align="left", border_style=EDGE, padding=(0, 1), width=console_width)
 
 
+def corpus_yardstick(session: Path) -> float | None:
+    """The plain transformer's held-out loss in this session: the bar for the other writing models on Cortázar."""
+    value = None
+    with contextlib.suppress(OSError):
+        for line in (session / "rounds.jsonl").read_text().splitlines():
+            with contextlib.suppress(ValueError):
+                event = json.loads(line)
+                if event.get("model") == "transformer" and event.get("inference"):
+                    value = event.get("value")
+    return value
+
+
 def make_config(t: Track, args: argparse.Namespace, session: Path) -> Any:
     from mini_networks.core.registry import get_model_registry
 
@@ -693,6 +723,8 @@ def make_config(t: Track, args: argparse.Namespace, session: Path) -> Any:
         overrides["batch_size"] = args.batch_size
     if args.lr:
         overrides["learning_rate"] = args.lr
+    if t.name in WRITING_MODELS and args.corpus == "cortazar":
+        overrides["dataset"] = "cortazar"
     if args.nano and "n_train_steps" in ConfigClass.model_fields:
         overrides["n_train_steps"] = 1000  # counts its own steps, so --steps can't shorten it
     return ConfigClass(training_tier=args.tier, device=t.device, checkpoint_root=args.root, output_dir=output_dir, run_name=Path(output_dir).name, resume=False, seed=args.seed, **overrides)
@@ -715,6 +747,10 @@ def train_one(t: Track, args: argparse.Namespace, dash: Dashboard, session: Path
     t.metric_key, t.higher_is_better = spec.metric, spec.higher_is_better
     # a nano run is too short for the quality bars to mean anything: noise can clear them
     t.bar = None if args.nano else spec.thresholds.get(config.effective_tier)
+    if t.name in WRITING_MODELS and args.corpus == "cortazar":
+        # the gate's bars were set on Shakespeare; on Cortázar the bar is this session's plain transformer
+        t.bar = None if args.nano or t.name == "transformer" or t.name in NOT_NEXT_TOKEN else corpus_yardstick(session)
+        t.bar_from = "transformer" if t.bar is not None else None
 
     torch.manual_seed(config.seed)
     random.seed(config.seed)  # RL agents explore with python's random
@@ -914,6 +950,10 @@ def infer_one(t: Track, args: argparse.Namespace, dash: Dashboard, judge: Champi
             measured = dict(metrics or {})
         if t.quality is not None and spec.metric:
             logger.log_metric(max(0, t.round - 1), spec.metric, t.quality)
+        # the rest of the check (loss per number of passes, with the memory off, ...) for the prints
+        rest = {k: v for k, v in numeric_metrics(measured).items() if k != spec.metric}
+        if rest:
+            logger.log_metrics(max(0, t.round - 1), rest)
     except Exception as exc:
         problems.append(f"quality check failed: {type(exc).__name__}: {exc}")
         log.debug("quality check failed for %s", t.name, exc_info=True)
@@ -936,7 +976,8 @@ def infer_one(t: Track, args: argparse.Namespace, dash: Dashboard, judge: Champi
     if t.quality is not None:
         score.append(f"{t.metric_key} {number(t.quality)}", style=f"bold {BUTTER}")
         if t.bar is not None:
-            score.append(f"   {'at least' if t.higher_is_better else 'at most'} {t.bar:g}  ", style=DIM)
+            yardstick = f" (the plain {t.bar_from}'s)" if t.bar_from else ""
+            score.append(f"   {'at least' if t.higher_is_better else 'at most'} {t.bar:g}{yardstick}  ", style=DIM)
             score.append("✓ clears it" if verdict else "not there yet", style=MINT if verdict else ROSE)
         words = METRIC_WORDS.get(t.metric_key or "", "")
         if t.name in CHARACTER_MODELS and t.metric_key == "eval_loss":
@@ -965,7 +1006,7 @@ def infer_one(t: Track, args: argparse.Namespace, dash: Dashboard, judge: Champi
     for problem in problems:
         parts.append(Text(problem, style=ROSE, no_wrap=True, overflow="ellipsis"))
         plain.append(problem)
-    events.write(json.dumps({"model": t.name, "inference": True, "metric": t.metric_key, "value": t.quality, "bar": t.bar, "cleared": verdict, "problems": problems}) + "\n")
+    events.write(json.dumps({"model": t.name, "inference": True, "metric": t.metric_key, "value": t.quality, "bar": t.bar, "bar_from": t.bar_from, "cleared": verdict, "problems": problems}) + "\n")
     events.flush()
     dash.log_plain("\n".join(line for line in plain if line))
     title = f"[bold {LILAC}]{t.name}[/]"
@@ -1120,6 +1161,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--device", default="auto", help="auto (each model's faster device once calibrated), mps, cpu or cuda")
     p.add_argument("--lr", type=float, default=None, help="learning rate (default: the model's own)")
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--corpus", choices=["cortazar", "shakespeare"], default="cortazar", help="what the writing models learn from: Cortázar's books (data/spanish/authors/cortazar) or Tiny Shakespeare")
     p.add_argument("--from-latest", action="store_true", help="start from the newest real session of each model instead of from scratch")
     p.add_argument("--nano", action="store_true", help="5 rounds of 20 batches per model on the M tier: see the logs and outputs, no quality bars")
     p.add_argument("--calibrate", action="store_true", help="time every model on GPU and CPU and estimate the full train")
@@ -1161,7 +1203,7 @@ class Progress:
     def trained(self, t: Track) -> None:
         self.tracks[t.name] = {
             "status": t.status, "error": t.error, "finished_training": t.finished_training, "run_dir": t.run_dir,
-            "first_primary": t.first_primary, "last_primary": t.last_primary, "seconds": t.seconds, "bar": t.bar, "rounds": t.rounds, "mlflow_run_id": t.mlflow_run_id,
+            "first_primary": t.first_primary, "last_primary": t.last_primary, "seconds": t.seconds, "bar": t.bar, "bar_from": t.bar_from, "rounds": t.rounds, "mlflow_run_id": t.mlflow_run_id,
         }
         self._save()
 
@@ -1190,6 +1232,7 @@ class Progress:
                 t.first_primary = tuple(saved["first_primary"]) if saved["first_primary"] else None
                 t.last_primary = tuple(saved["last_primary"]) if saved["last_primary"] else None
                 t.bar, t.rounds, t.started, t.finished = saved["bar"], saved["rounds"], 1.0, 1.0 + saved["seconds"]
+                t.bar_from = saved.get("bar_from")
                 t.mlflow_run_id = saved.get("mlflow_run_id")
                 t.config = make_config(t, args, session)
                 spec = get_eval_spec(t.name)
@@ -1355,6 +1398,9 @@ def main(argv: list[str] | None = None) -> int:
     estimate_key = "seconds_m" if args.tier == "M" else "seconds_capped" if args.steps == OVERNIGHT_STEPS else "seconds_full"
     if args.models in groups:  # pictures first, then quickest first, so finished models pile up early
         names.sort(key=lambda n: (n not in PICTURE_MODELS, math.inf if known.get(n, {}).get(estimate_key) is None else known[n][estimate_key]))
+    if args.corpus == "cortazar" and "transformer" in names:  # the yardstick trains before the writing models it judges
+        names.remove("transformer")
+        names.insert(next((i for i, n in enumerate(names) if n in WRITING_MODELS), len(names)), "transformer")
 
     tracks = [Track(name=n, device=resolve_device(args.device, n, calibration)) for n in names]
     dash = make_dash(tracks)

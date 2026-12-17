@@ -32,6 +32,9 @@ import yaml  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
 
+from types import SimpleNamespace  # noqa: E402
+
+from mini_networks.colab.showcase import text_prompt  # noqa: E402
 from mini_networks.core.evalspec import get_eval_spec  # noqa: E402
 from mini_networks.core.taxonomy import MODEL_TAXONOMY  # noqa: E402
 from train_loop import (  # noqa: E402
@@ -88,8 +91,17 @@ PARTS = {
     "rlhf": [(("ppo_loss",), "PPO", "steering by the reward"), (("avg_reward",), "Reward", "what the reward model gives")],
     "grpo": [(("grpo_loss",), "GRPO", "compared within each group")],
     "dpo": [(("dpo_loss",), "DPO", "preferring the better answer")],
+    "loopformer": [(("consistency",), "Short runs agree", "gap to the full run"),
+                   (("eval_loss_m1", "eval_loss_m2", "eval_loss_m4", "eval_loss_m8"), "Stopping early", "unseen text, by passes")],
+    "rayuela": [(("eval_loss_m1", "eval_loss_m2", "eval_loss_m4", "eval_loss_m8"), "Stopping early", "unseen text, by passes"),
+                (("eval_loss", "eval_loss_no_memory"), "Its memory", "unseen text, on and off")],
+    "engram": [(("eval_loss", "eval_loss_no_memory"), "Its memory", "unseen text, on and off")],
+    "looped_transformer": [(("eval_loss_loop_1", "eval_loss_loop_2", "eval_loss_loop_4", "eval_loss_loop_8"), "Stopping early", "unseen text, by passes")],
 }
-KEY_NAMES = {"g_loss": "generator", "d_loss": "discriminator", "train_accuracy": "training data", "val_accuracy": "unseen data", "policy_loss": "policy", "value_loss": "value"}
+KEY_NAMES = {"ce_full": "all 8 passes", "ce_short": "a shorter run", "eval_loss": "as trained", "eval_loss_no_memory": "memory off",
+             **{f"eval_loss_m{m}": f"{m} pass{'es' if m > 1 else ''}" for m in (1, 2, 4, 8)},
+             **{f"eval_loss_loop_{m}": f"{m} pass{'es' if m > 1 else ''}" for m in range(1, 9)},
+             "g_loss": "generator", "d_loss": "discriminator", "train_accuracy": "training data", "val_accuracy": "unseen data", "policy_loss": "policy", "value_loss": "value"}
 
 WATCH = {
     "unet_ae": "Round one is already close, because skip connections carry fine strokes straight across. Watch the haze around the digit clear.",
@@ -112,6 +124,10 @@ WATCH = {
     "text_diffusion": "It fills in masked text rather than writing left to right, so it improves in a different way. Blanks mean it is still unsure.",
     "engram": "Same chassis as the transformer plus a lookup of recent letter groups. The memory gate shows how much it leans on it.",
     "looped_transformer": "One block, used several times. The loss per pass answers the real question: does another pass through the same weights help?",
+    "loopformer": "One block run up to 8 times. Training asks a short run to land where the full one does, so the loss after 1, 2 and 4 passes should stay close to the loss after 8.",
+    "rayuela": "LoopFormer's block, reading the n-gram memory and choosing experts on every pass. The loss with the memory off shows how much it leans on the lookup.",
+    "tile_diffusion": "It fills a Game Boy screen tile by tile, keeping its surest guesses each round. Scattered tiles should turn into rooms, walls and paths.",
+    "dit": "It paints the same kind of screens pixel by pixel from noise, one 8x8 patch per tile. Blur should sharpen into tiles that line up.",
     "compressed_attention": "It reads a compressed summary of the past, not every character. Compare its loss and speed with the transformer's.",
     "delta_attention": "Mostly a fast running memory, with full attention now and then. It is slow here because the memory runs as a plain loop.",
     "grokking": "The gap between the two lines is the lesson: how long it knows the training sums before it can do new ones. The longer the gap, the stranger.",
@@ -127,6 +143,10 @@ WATCH = {
 EXTRA_LESSONS = {
     "engram": {"what": "A transformer with a memory ahead of attention: a learned lookup table of recent letter groups.", "why": "Models spend depth rebuilding facts that never change.", "idea": "Hash each recent n-gram to a table row and gate it by the hidden state. Compute what depends on context, look up the rest."},
     "looped_transformer": {"what": "One small block of shared weights, run for several passes instead of stacking many layers.", "why": "Depth and parameters don't have to grow together.", "idea": "Feed the input back in on every pass, and score every pass, so an early one is a real answer."},
+    "loopformer": {"what": "One small block run up to 8 times, told how far along the loop it is and how big a step it takes.", "why": "A plain looped model only works at the depth it was trained at.", "idea": "Train a short run of big steps to land where the full run lands, so any number of passes gives an answer."},
+    "rayuela": {"what": "The one network: a looped block that re-reads an n-gram memory and routes to experts on every pass.", "why": "Depth, memory and experts usually live in separate models.", "idea": "LoopFormer's shared block with Engram's lookup in front and a few routed experts as its feed-forward."},
+    "tile_diffusion": {"what": "Game Boy screens drawn tile by tile by masked diffusion.", "why": "A screen is a grid of reusable 8x8 tiles, much like a sentence is a row of words.", "idea": "Mask tiles, predict them all, keep the surest, repeat: the text diffusion recipe on a grid of tiles."},
+    "dit": {"what": "A diffusion transformer that paints Game Boy screens pixel by pixel, then grows them into bigger worlds.", "why": "Denoising pictures doesn't need convolutions: attention over patches can do it.", "idea": "Cut the noisy screen into 8x8 patches, one per tile, and denoise them together, told the noise level and the tileset."},
 }
 
 
@@ -140,8 +160,11 @@ class Sheet:
     rounds: list[dict] = field(default_factory=list)
     quality: float | None = None
     bar: float | None = None
+    bar_from: str | None = None  # the model whose result is the bar (the transformer on Cortázar)
+    yardstick: bool = False       # this model's result is the others' bar
     metric: str | None = None
     tier: str = ""
+    prompt: str = "To be, or not to be"  # what its writing continues
     device: str = ""
     notes: list[str] = field(default_factory=list)
     evidence: dict[str, float] = field(default_factory=dict)
@@ -189,12 +212,15 @@ def read_sheet(session: Path, name: str, events: list[dict]) -> Sheet:
             continue
         if event.get("inference"):
             sheet.quality, sheet.bar, sheet.metric, sheet.cleared = event.get("value"), event.get("bar"), event.get("metric"), event.get("cleared")
+            sheet.bar_from = event.get("bar_from")
         else:
             sheet.rounds.append(event)
             sheet.device = event.get("device", sheet.device)
     config = folder / "config.yaml"
     if config.exists():
-        sheet.tier = str((yaml.safe_load(config.read_text()) or {}).get("training_tier", ""))
+        saved = yaml.safe_load(config.read_text()) or {}
+        sheet.tier = str(saved.get("training_tier", ""))
+        sheet.prompt = text_prompt(SimpleNamespace(dataset=saved.get("dataset", "")))
     summary = folder / "inference" / "summary.txt"
     if summary.exists():
         sheet.notes = card_notes(summary.read_text().splitlines()[1:])
@@ -465,8 +491,14 @@ def verdict_words(sheet: Sheet) -> tuple[str, str, str]:
     """(icon, words, colour) for how the quality compares with its bar, from the gate's own verdict."""
     if sheet.quality is None:
         return "", "No quality number", INK_3
+    if sheet.yardstick:
+        return "", "The yardstick: the other writing models must beat it", INK_3
     if sheet.bar is None:
-        return "", "No bar on a nano run", INK_3
+        return "", "No bar for this run", INK_3
+    if sheet.bar_from:
+        if sheet.cleared:
+            return "✓", f"Beats the plain {sheet.bar_from}: {sheet.bar:g}", GOOD
+        return "×", f"Not below the plain {sheet.bar_from} yet: {sheet.bar:g}", NOT_YET
     direction = "at least" if sheet.higher_is_better else "at most"
     if sheet.cleared:
         return "✓", f"Clears its bar: {direction} {sheet.bar:g}", GOOD
@@ -564,7 +596,7 @@ def draw_writing(fig: Any, x: float, y: float, width: float, writing: list[tuple
         fig.text(x, row, f"round {r}", fontsize=8.5, color=INK_2, family=SANS, va="top")
         if r in by_round:
             fig.text(x + 0.066, row, short(by_round[r]), fontsize=8.5, color=INK_3, family=SANS, va="top", ha="right")
-        write(fig, x + 0.078, row + 0.0005, text.replace("To be, or not to be", "", 1).strip(), size=8.8, color=INK, width=width - 0.078, max_lines=1, family=MONO)
+        write(fig, x + 0.078, row + 0.0005, text.replace(sheet.prompt, "", 1).strip(), size=8.8, color=INK, width=width - 0.078, max_lines=1, family=MONO)
 
 
 def draw_final(fig: Any, x: float, y: float, width: float, height: float, sheet: Sheet) -> None:
@@ -694,7 +726,7 @@ def model_page(sheet: Sheet, lessons: dict, session: Path, nano: bool) -> Any:
             y = section_title(fig, right_x, top, "Watch it learn, round by round", sub, right_w)
             draw_strip(fig, right_x, y - 0.012, right_w, y - 0.012 - middle - 0.052, lead, tiles, sheet)
         else:
-            y = section_title(fig, right_x, top, "Watch it learn to write", "What it wrote after each round, from the prompt “To be, or not to be”.", right_w)
+            y = section_title(fig, right_x, top, "Watch it learn to write", f"What it wrote after each round, from the prompt “{sheet.prompt}”.", right_w)
             draw_writing(fig, right_x, y - 0.012, right_w, writing, sheet)
         y = section_title(fig, right_x, middle - 0.005, "What it can do now", "", right_w) - 0.008
         draw_final(fig, right_x, y, right_w, y - bottom, sheet)
@@ -721,9 +753,29 @@ def draw_parts(fig: Any, sheet: Sheet, parts: list, x: float, y: float, width: f
         below = write(fig, px, y + height, title, size=9.5, color=INK, weight=600)
         below = write(fig, px, below + 0.002, sub, size=8, color=INK_3, width=each, max_lines=1)
         present = tuple(k for k in keys if k in sheet.curves)
+        if all(len(sheet.curves[k]) == 1 for k in present):  # numbers from the final check, not curves
+            ax = fig.add_axes([px + 0.045, y, each - 0.075, below - 0.008 - y])  # room for the names left, the numbers right
+            draw_values(ax, sheet, present)
+            continue
         legend = 0.022 if len(present) > 1 else 0
         ax = fig.add_axes([px + 0.024, y, each - 0.05, below - 0.008 - legend - y])
         draw_curves(ax, sheet, present, from_round_one=x_label(sheet) == "round")
+
+
+def draw_values(ax: Any, sheet: Sheet, keys: tuple[str, ...]) -> None:
+    """One thin bar per number of the final check, the lowest loss lit, on one scale from zero."""
+    style_axes(ax)
+    values = [sheet.curves[k][-1][1] for k in keys]
+    best = min(values) if not sheet.higher_is_better else max(values)
+    for row, (key, value) in enumerate(zip(keys, values)):
+        flat_bar(ax, row, value, SERIES[0] if value == best else QUIET_BAR, thickness=5.0)
+        ax.annotate(short(value), (value, row), xytext=(7, 0), textcoords="offset points", color=INK, fontsize=8.5, va="center", annotation_clip=False)
+    ax.set_yticks(range(len(keys)))
+    ax.set_yticklabels([KEY_NAMES.get(k, k.replace("_", " ")) for k in keys], fontsize=8.5, color=INK_2)
+    ax.tick_params(axis="y", length=0)
+    ax.set_xticks([])
+    ax.set_xlim(0, max(values) * 1.25)
+    ax.set_ylim(len(keys) - 0.5, -0.5)
 
 
 # ---------------------------------------------------------------- the whole session
@@ -862,8 +914,11 @@ def draw_session(session: Path) -> Path:
     order = list(dict.fromkeys(e["model"] for e in events if e.get("model")))
     lessons = read_lessons()
     settings = session / "settings.json"
-    nano = bool(json.loads(settings.read_text()).get("nano")) if settings.exists() else False
+    chosen = json.loads(settings.read_text()) if settings.exists() else {}
+    nano = bool(chosen.get("nano"))
     sheets = [read_sheet(session, name, events) for name in order if (session / name).is_dir()]
+    for sheet in sheets:
+        sheet.yardstick = sheet.name == "transformer" and any(s.bar_from == "transformer" for s in sheets)
     out = session / "prints"
     out.mkdir(exist_ok=True)
     with PdfPages(out / "book.pdf") as book:
