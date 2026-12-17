@@ -28,6 +28,7 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from mini_networks.core.blocks.attention import causal_mask
 
 
 # ---------------------------------------------------------------------------
@@ -288,8 +289,7 @@ class TransformerBlock(nn.Module):
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Returns (x, aux_loss). aux_loss is 0 for non-MoE blocks."""
         T = x.shape[1]
-        causal_mask = nn.Transformer.generate_square_subsequent_mask(T, device=x.device)
-        attn_out, _ = self.attn(x, x, x, attn_mask=causal_mask, is_causal=True)
+        attn_out, _ = self.attn(x, x, x, attn_mask=causal_mask(T, x.device), is_causal=True)
         x = self.norm1(x + self.drop(attn_out))
         ffn_out, aux = self.ffn(x)
         x = self.norm2(x + self.drop(ffn_out))

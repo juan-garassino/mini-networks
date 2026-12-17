@@ -1,28 +1,28 @@
-"""Deepseek trainer — TransformerTrainer with a DeepseekLM build."""
+"""Compressed attention trainer — TransformerTrainer with a CompressedAttentionLM build."""
 from __future__ import annotations
 
-from mini_networks.models.deepseek.config import DeepseekConfig
-from mini_networks.models.deepseek.model import DeepseekLM
+from mini_networks.models.compressed_attention.config import CompressedAttentionConfig
+from mini_networks.models.compressed_attention.model import CompressedAttentionLM
 from mini_networks.models.transformer.trainer import (
     TransformerTrainer,
     make_transformer_dataloader,
 )
 
 # Same char/BPE text loader as transformer: (x [B, seq_len], y = x shifted by one).
-make_deepseek_dataloader = make_transformer_dataloader
+make_compressed_attention_dataloader = make_transformer_dataloader
 
 
-class DeepseekTrainer(TransformerTrainer):
+class CompressedAttentionTrainer(TransformerTrainer):
     """Inherits train/evaluate/infer/load_checkpoint — only the model differs.
 
-    Loss = next-token CE + DeepseekLM's aux (MoE balance + weighted MTP CE).
+    Loss = next-token CE + CompressedAttentionLM's aux (MoE balance + weighted MTP CE).
     Checkpoint: `model.pt` + `tokenizer.json`. evaluate() -> {"eval_loss"}
     (pure next-token CE, aux excluded); infer({"prompt", "max_new_tokens",
     "temperature"}) -> {"generated": text} ({"tokens"} if no tokenizer).
     """
 
-    def _build(self, config: DeepseekConfig) -> DeepseekLM:  # type: ignore[override]
-        return DeepseekLM(
+    def _build(self, config: CompressedAttentionConfig) -> CompressedAttentionLM:  # type: ignore[override]
+        return CompressedAttentionLM(
             vocab_size=config.vocab_size,
             d_model=config.d_model,
             n_heads=config.n_heads,
@@ -40,9 +40,9 @@ class DeepseekTrainer(TransformerTrainer):
             use_mhc=config.use_mhc,
             n_hc=config.n_hc,
             sinkhorn_iters=config.sinkhorn_iters,
-            ds_num_experts=config.ds_num_experts,
-            ds_top_k=config.ds_top_k,
-            ds_num_shared=config.ds_num_shared,
+            fine_num_experts=config.fine_num_experts,
+            fine_top_k=config.fine_top_k,
+            fine_num_shared=config.fine_num_shared,
             balance_gamma=config.balance_gamma,
             mtp_weight=config.mtp_weight,
         ).to(config.device)

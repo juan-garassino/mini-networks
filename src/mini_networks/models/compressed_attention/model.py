@@ -1,6 +1,6 @@
-"""Mini DeepSeek V4: compressed hybrid attention LM with mHC and DeepSeekMoE.
+"""Mini compressed attention: compressed hybrid attention LM with mHC and fine-grained MoE.
 
-Key idea (DeepSeek V4 technical report, arXiv 2606.19348): break the
+Key idea (after the DeepSeek V4 technical report, arXiv 2606.19348): break the
 long-context efficiency barrier by compressing the KV cache along the
 sequence dimension — Compressed Sparse Attention (CSA) pools every m tokens
 into one KV entry and then attends sparsely to the top-k entries; Heavily
@@ -9,7 +9,7 @@ Both add a sliding-window branch for local detail and a learnable attention
 sink. Residual connections are upgraded to Manifold-Constrained
 Hyper-Connections (mHC): the residual stream is widened to n_hc x d and mixed
 per sublayer by a doubly-stochastic matrix (Sinkhorn projection keeps the
-spectral norm <= 1, so deep stacks stay stable). FFNs are DeepSeekMoE
+spectral norm <= 1, so deep stacks stay stable). FFNs are fine-grained MoE
 (fine-grained routed + shared experts, sqrt-softplus affinity, aux-loss-free
 bias balancing + a slight sequence-wise balance loss), with the FIRST block's
 FFN hash-routed by token id (Roller et al.). A Multi-Token Prediction module
@@ -31,7 +31,7 @@ Key equations:
 
 Deliberately simplified vs the paper: single output projection (grouped
 output projection is a width artifact at c*n_h ~ 16k dims); the indexer
-shares the token compressor with core attention (V4 trains a separate
+shares the token compressor with core attention (the paper trains a separate
 lightning-indexer compressor, FP4); one hash-routed block instead of
 "the initial several"; no Muon, no FP8/FP4, no million-token machinery.
 """
@@ -42,6 +42,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from mini_networks.core.blocks.norm import RMSNorm
+from mini_networks.core.blocks.attention import causal_mask
 
 
 def _rope(x: torch.Tensor, pos: torch.Tensor, n_dims: int) -> torch.Tensor:
@@ -196,7 +197,7 @@ class _SwiGLU(nn.Module):
         return self.w_d(F.silu(self.w_g(x)) * self.w_u(x))
 
 
-class DeepSeekMoEFFN(nn.Module):
+class FineGrainedMoEFFN(nn.Module):
     """Fine-grained routed + shared experts; sqrt(softplus) affinity; aux-loss-free
     bias balancing + slight sequence-wise balance loss. hash_route=True assigns
     experts by token id instead (Roller et al.), used in the first block."""
@@ -352,14 +353,14 @@ class MTPModule(nn.Module):
         """
         x = self.proj(torch.cat([self.norm_h(h), self.norm_e(next_emb)], dim=-1))
         T = x.shape[1]
-        mask = nn.Transformer.generate_square_subsequent_mask(T, device=x.device)
+        mask = causal_mask(T, x.device)
         a, _ = self.attn(x, x, x, attn_mask=mask, is_causal=True)
         x = self.norm1(x + a)
         return self.norm2(x + self.ffn(x))
 
 
-class DeepseekLM(nn.Module):
-    """Mini DeepSeek V4 language model (see module docstring for the pieces).
+class CompressedAttentionLM(nn.Module):
+    """Mini compressed attention language model (see module docstring for the pieces).
 
     n_layers attention+FFN pairs (every hca_every-th attention is HCA, the
     rest CSA; layer 0's FFN is hash-routed), optionally on an mHC-widened
@@ -386,9 +387,9 @@ class DeepseekLM(nn.Module):
         use_mhc: bool = True,
         n_hc: int = 2,
         sinkhorn_iters: int = 10,
-        ds_num_experts: int = 8,
-        ds_top_k: int = 2,
-        ds_num_shared: int = 1,
+        fine_num_experts: int = 8,
+        fine_top_k: int = 2,
+        fine_num_shared: int = 1,
         balance_gamma: float = 0.01,
         mtp_weight: float = 0.1,
     ):
@@ -408,8 +409,8 @@ class DeepseekLM(nn.Module):
                 top_k=None if is_hca else csa_top_k,
                 n_win=n_win, rope_dims=rope_dims,
             )
-            ffn = DeepSeekMoEFFN(
-                d_model, d_ff, ds_num_experts, ds_top_k, ds_num_shared,
+            ffn = FineGrainedMoEFFN(
+                d_model, d_ff, fine_num_experts, fine_top_k, fine_num_shared,
                 balance_gamma, hash_route=(i == 0),  # first block: hash routing by token id
             )
             branches.append(_Branch(attn, d_model, dropout, is_ffn=False))

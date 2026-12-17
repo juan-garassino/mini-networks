@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+from mini_networks.core.blocks.attention import causal_mask
 
 
 class Seq2SeqTransformer(nn.Module):
@@ -59,6 +60,6 @@ class Seq2SeqTransformer(nn.Module):
         tgt_pos = torch.arange(T, device=tgt.device).unsqueeze(0)
         src_e = self.src_embed(src) + self.pos(src_pos)
         tgt_e = self.tgt_embed(tgt) + self.pos(tgt_pos)
-        causal = nn.Transformer.generate_square_subsequent_mask(T, device=tgt.device)
+        causal = causal_mask(T, tgt.device)
         out = self.transformer(src_e, tgt_e, tgt_mask=causal)
         return self.head(out)

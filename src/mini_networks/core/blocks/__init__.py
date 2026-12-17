@@ -8,13 +8,15 @@ Inventory (consumers per block):
   cnn.py        ConvBNReLU            classifier, vision_embed, mobilenet, convnext
                 DepthwiseSeparable    mobilenet
   mlp.py        MLP                   tabular_classifier
-  norm.py       RMSNorm               kimi, deepseek
+  norm.py       RMSNorm               delta_attention, compressed_attention
   ema.py        EMA                   diffusion, gan
-  attention.py  TransformerEncoderBlock   (no consumers — deletion candidate,
+  attention.py  causal_mask           transformer, delta_attention, compressed_attention, text_seq2seq
+                EncoderLayer          vit, audio, tabular, clip, grokking, text_diffusion, text_token_classifier, multimodal, vlm
+                TransformerEncoderBlock   (no consumers — deletion candidate,
                                           kept pending an owner decision)
 
 Same-mechanism, deliberately NOT unified (variants differ): dice_loss
 (segmentation vs sam reductions), InfoNCE (simclr vs clip), Fourier
-features (sam random-gaussian vs nerf geometric), SiTU-GLU (kimi-only).
+features (sam random-gaussian vs nerf geometric), SiTU-GLU (delta_attention-only).
 The conceptual sharing is recorded in core/taxonomy.py instead.
 """

@@ -50,8 +50,8 @@ export const MODEL_ICONS: Record<string, LucideIcon> = {
   moe: Users,                     // the experts
   audio_transformer: Radio,
   text_seq2seq: GitBranch,        // encode, then branch to decode
-  kimi: Rocket,                   // frontier LM
-  deepseek: Anchor,               // the deep one
+  delta_attention: Rocket,                   // frontier LM
+  compressed_attention: Anchor,               // the deep one
   rag: BookOpen,                  // retrieve first
   grokking: Lightbulb,            // the sudden click
   text_diffusion: Eraser,         // unmask by rounds

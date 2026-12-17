@@ -11,7 +11,7 @@ runs on GCP (see `CLAUDE.md`); this doc is about local verification.
 ## Quick reference
 
 ```bash
-# List all 50 models + 23 compositions with their taxonomy (family / mechanism):
+# List all 55 models + 23 compositions with their taxonomy (family / mechanism):
 uv run python main.py list
 
 # Train ONE mini for a single nano step on tiny random/cached data:
@@ -83,7 +83,7 @@ Any model not explicitly demoed in a notebook still runs identically via
 
 ---
 
-## Per-model table (50 models)
+## Per-model table (55 models)
 
 Every model trains with `uv run python main.py train --model <name> --fast_demo`
 (the "Train command" column shows just `<name>`). "Verify" is the gate metric
@@ -106,10 +106,15 @@ come from `core/taxonomy.py`.
 | transformer | Character-level TransformerLM on Shakespeare | `transformer` | eval_loss |
 | moe | Mixture-of-Experts LM: router + top-1 experts + balance loss | `moe` | eval_loss |
 | mamba | NanoMamba state-space sequence model | `mamba` | eval_loss |
-| kimi | Mini Kimi K3: KDA linear-attention hybrid + AttnRes + LatentMoE | `kimi` | eval_loss |
-| deepseek | Mini DeepSeek V4: CSA/HCA compressed attention + mHC + MTP | `deepseek` | eval_loss |
+| delta_attention | Delta-rule linear attention hybrid + AttnRes + LatentMoE (after Kimi K3) | `delta_attention` | eval_loss |
+| compressed_attention | CSA/HCA compressed attention + mHC + MTP (after DeepSeek V4) | `compressed_attention` | eval_loss |
+| loopformer | Mini LoopFormer: one block looped 8x, time/step conditioning, elastic depth | `loopformer` | eval_loss (+ eval_loss_m1/m2/m4/m8) |
+| engram | Mini Engram: hashed 2/3-gram lookup memory read through a context gate | `engram` | eval_loss (+ eval_loss_no_memory, gate_mean) |
+| rayuela | The one network: LoopFormer's block + n-gram memory re-read each pass + routed experts | `rayuela` | eval_loss (+ eval_loss_m*, eval_loss_no_memory, gate_mean, route_switch_rate) |
 | grokking | Delayed generalization on modular division (a/b mod 97) | `grokking` | accuracy |
 | text_diffusion | LLaDA-mini: masked-diffusion char-LM, iterative unmasking | `text_diffusion` | eval_loss |
+| tile_diffusion | Game Boy screens drawn tile by tile by masked diffusion (synthetic world; Pokémon Red locally) | `tile_diffusion` | eval_loss (+ infill_acc vs infill_baseline, block_validity, novelty, distinct_tiles vs distinct_tiles_real) |
+| dit | Mini DiT: Game Boy screens painted pixel by pixel, one 8×8 patch per tile; repairs, extends and grows worlds | `dit` | eval_loss (+ tile_pairs_seen vs real, seam_pairs_seen, exact_tiles, block_validity, novelty, distinct_tiles) |
 | rpp_classifier | Residual Pathway Priors: equivariance as a soft prior | `rpp_classifier` | accuracy |
 | gnn | Graph convolutional network: node classification on an SBM | `gnn` | accuracy |
 | sam | Mini SAM: promptable segmentation — clicks choose which digit | `sam` | eval_iou |

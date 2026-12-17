@@ -1,0 +1,25 @@
+# The run archive as a service. Training stays on the Mac itself: a Linux container can't reach
+# Apple's GPU. It logs here over localhost, so this container is the only thing touching the
+# database (SQLite locks don't work between the Mac and the Docker VM).
+name: mini-networks
+
+services:
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.22.0
+    container_name: mini-networks-mlflow
+    restart: unless-stopped
+    command: >
+      mlflow server
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --serve-artifacts --artifacts-destination /mlflow/artifacts
+      --host 0.0.0.0 --port 5000 --workers 2
+    ports:
+      - "127.0.0.1:5001:5000"  # 5000 on the Mac is AirPlay
+    volumes:
+      - ../../runs/mlflow:/mlflow  # on the Mac, so the history survives the container and the VM
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s

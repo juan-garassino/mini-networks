@@ -112,11 +112,11 @@ export const SCHEMATICS: Record<string, Stage[]> = {
   text_seq2seq: [
     { k: "in", n: 4, l: "source" }, { k: "attn", n: 4, l: "encode" },
     { k: "attn", n: 4, l: "cross-attend" }, { k: "out", n: 4, l: "target" }],
-  kimi: [
-    { k: "in", n: 5 }, { k: "recur", n: 4, l: "KDA ×3", loop: true },
+  delta_attention: [
+    { k: "in", n: 5 }, { k: "recur", n: 4, l: "delta ×3", loop: true },
     { k: "attn", n: 4, l: "gated attn" }, { k: "router", n: 4, l: "latent moe" },
     { k: "out", n: 5 }],
-  deepseek: [
+  compressed_attention: [
     { k: "in", n: 5 }, { k: "latent", n: 3, l: "compress m→1" },
     { k: "attn", n: 4, l: "sparse attend" }, { k: "router", n: 4, l: "moe" },
     { k: "out", n: 5 }],

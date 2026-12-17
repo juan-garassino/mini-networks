@@ -46,8 +46,8 @@ test("forwardPassOrder groups the 44 models by generation depth", () => {
   // every model sits strictly after all of its parents
   const at = new Map(g.flatMap((names, i) => names.map((n) => [n, i] as const)));
   for (const m of tax.models) for (const p of m.builds_on) assert.ok(at.get(p)! < at.get(m.name)!, `${p} → ${m.name}`);
-  // known depths: kimi builds on moe (depth 1) → depth 2; convnext on resnet → 2
-  assert.equal(at.get("kimi"), 2);
+  // known depths: delta_attention builds on moe (depth 1) → depth 2; convnext on resnet → 2
+  assert.equal(at.get("delta_attention"), 2);
   assert.equal(at.get("convnext"), 2);
   assert.equal(at.get("audio_melspectrogram"), 3);
 });

@@ -11,14 +11,17 @@ def stft_mag(
     hop_length: int = 128,
 ) -> torch.Tensor:
     """Return STFT magnitude: [B, F, T]. waves: [B, 1, T]."""
-    waves = waves.squeeze(1)
+    device = waves.device
+    # Apple's MPS backend (torch 2.2) has no FFT. Nothing upstream of the spectrogram
+    # learns, so compute it on the CPU and hand the result back.
+    waves = waves.squeeze(1).cpu() if device.type == "mps" else waves.squeeze(1)
     spec = torch.stft(
         waves,
         n_fft=n_fft,
         hop_length=hop_length,
         return_complex=True,
     )
-    return spec.abs()
+    return spec.abs().to(device)
 
 
 def mel_filterbank(

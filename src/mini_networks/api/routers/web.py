@@ -151,10 +151,14 @@ async def taxonomy():
         COMPOSITION_TAXONOMY,
         MECHANISMS,
         MODEL_TAXONOMY,
+        NOT_ON_THE_MAPS,
     )
+    placed = {name: t for name, t in MODEL_TAXONOMY.items() if name not in NOT_ON_THE_MAPS}
+    used = {m for t in placed.values() for m in t.introduces}
+    held_back = {m for name in NOT_ON_THE_MAPS for m in MODEL_TAXONOMY[name].introduces} - used
     return {
         "mechanisms": {k: {"description": m.description, "home": m.home}
-                       for k, m in MECHANISMS.items()},
+                       for k, m in MECHANISMS.items() if k not in held_back},
         "models": [
             {
                 "name": name,
@@ -164,7 +168,7 @@ async def taxonomy():
                 "note": t.note,
                 "description": DESCRIPTIONS.get(name, ""),
             }
-            for name, t in MODEL_TAXONOMY.items()
+            for name, t in placed.items()
         ],
         "compositions": [
             {

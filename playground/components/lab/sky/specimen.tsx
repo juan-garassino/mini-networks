@@ -22,7 +22,7 @@ const STARS: (BakeStar & { state: EvidenceState })[] = [
   { name: "transformer", family: "sequence", x: 300, y: 210, atom: true, state: "champion" },
   { name: "moe", family: "sequence", x: 420, y: 140, atom: false, state: "untrained" },
   { name: "rag", family: "sequence", x: 210, y: 320, atom: false, state: "champion" },
-  { name: "kimi", family: "sequence", x: 520, y: 230, atom: false, state: "provisional" },
+  { name: "delta_attention", family: "sequence", x: 520, y: 230, atom: false, state: "provisional" },
   { name: "rnn", family: "sequence", x: 410, y: 330, atom: true, state: "trained" },
 ];
 const EDGES: [number, number][] = [[0, 1], [0, 2], [1, 3]];

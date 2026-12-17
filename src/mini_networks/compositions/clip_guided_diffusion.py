@@ -113,6 +113,15 @@ class CLIPGuidedDiffusionConfig(BaseConfig):
 # Composition class
 # ---------------------------------------------------------------------------
 
+def turn_view(x: torch.Tensor, turn: int | str) -> torch.Tensor:
+    """x as seen through `turn`: a number of quarter turns, or "mirror"."""
+    return x.flip(-1) if turn == "mirror" else torch.rot90(x, k=int(turn), dims=(-2, -1))
+
+
+def turn_back(x: torch.Tensor, turn: int | str) -> torch.Tensor:
+    return x.flip(-1) if turn == "mirror" else torch.rot90(x, k=-int(turn), dims=(-2, -1))
+
+
 class CLIPGuidedDiffusion:
     """
     Orchestrates CLIP + ConditionedUNet (+ optional VAE) into a single
@@ -523,6 +532,53 @@ class CLIPGuidedDiffusion:
         if return_frames:
             return final, frames
         return final
+
+    @torch.no_grad()
+    def two_faces(
+        self,
+        class_a: int,
+        class_b: int,
+        turn: int | str,
+        config: CLIPGuidedDiffusionConfig,
+        n_samples: int = 32,
+        flip_every: int = 10,
+        return_frames: bool = False,
+    ) -> torch.Tensor | tuple[torch.Tensor, list[torch.Tensor]]:
+        """Pictures that read as class_a as they are and as class_b through `turn`.
+
+        Denoise one view as class_a, then every `flip_every` steps switch to the turned view and
+        the other class. `turn` is a number of quarter turns or "mirror". Results come back in
+        class_a's view, in [0, 1]. 10 scored as well as averaging both views at every step
+        (the visual-anagram method) at half the model calls; 50 leaves the last class's detail on
+        top. How well it works depends on the pair: strokes have to survive the turn in both readings.
+        """
+        assert self.unet is not None and self.scheduler is not None
+        unet = self.unet.eval()
+        dev = config.device
+        cond = torch.zeros(n_samples, dtype=torch.long, device=dev)
+        uncond = torch.ones(n_samples, dtype=torch.long, device=dev)
+        T = config.effective_timesteps
+        frames: list[torch.Tensor] = []
+        state = {"turned": False}
+
+        def predict_noise(x, t_batch, t, state):
+            labels = torch.full((n_samples,), class_b if state["turned"] else class_a, dtype=torch.long, device=dev)
+            return (1 + config.guide_weight) * unet(x, t_batch, labels, cond) - config.guide_weight * unet(x, t_batch, labels, uncond)
+
+        def upright(x, state):
+            return turn_back(x, turn) if state["turned"] else x
+
+        def step_cb(x, t, step, state):
+            if return_frames and step % max(1, T // 48) == 0:
+                frames.append(((upright(x, state).clamp(-1, 1) + 1) / 2).cpu())
+            if step > 0 and step % flip_every == 0:
+                x = turn_back(x, turn) if state["turned"] else turn_view(x, turn)
+                state["turned"] = not state["turned"]
+            return x
+
+        x = sample_loop(scheduler=self.scheduler, predict_noise=predict_noise, shape=(n_samples, 1, 28, 28), device=dev, timesteps=T, step_callback=step_cb, state=state)
+        final = ((upright(x, state).clamp(-1, 1) + 1) / 2).cpu()
+        return (final, frames) if return_frames else final
 
     @torch.no_grad()
     def dual_oscillation(

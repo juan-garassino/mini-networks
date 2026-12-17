@@ -8,7 +8,7 @@ remove it and the model stops being itself: convolution, self-attention,
 adversarial training, iterative denoising, message passing, tree search…
 A **derived** model (a *molecule*) composes mechanisms that already exist
 and usually adds one refinement of its own (resnet = classifier + residual
-connections; moe = transformer + routing; kimi = transformer + moe + mamba
+connections; moe = transformer + routing; delta_attention = transformer + moe + mamba
 + four new tricks). A **composition** goes one level higher still: it wires
 whole trained MODELS into a pipeline (latent diffusion = vae + diffusion;
 guided diffusion = classifier/clip + diffusion; the VLM = vision encoder +
@@ -90,14 +90,26 @@ flowchart TD
     text_seq2seq("text_seq2seq")
     text_token_classifier("text_token_classifier")
     moe("moe")
-    kimi("kimi")
-    deepseek("deepseek")
+    engram("engram")
+    looped_transformer("looped_transformer")
+    delta_attention("delta_attention")
+    compressed_attention("compressed_attention")
+    loopformer("loopformer")
+    rayuela("rayuela")
     grokking("grokking")
     rag("rag")
     rlhf("rlhf")
     grpo("grpo")
     dpo("dpo")
     sam("sam")
+    wgan("wgan")
+    vqvae("vqvae")
+    cyclegan("cyclegan")
+    swin("swin")
+    convlstm("convlstm")
+    dcrnn("dcrnn")
+    tile_diffusion("tile_diffusion")
+    dit("dit")
     classifier --> resnet
     transformer --> vit
     classifier --> vit
@@ -126,11 +138,17 @@ flowchart TD
     transformer --> text_seq2seq
     transformer --> text_token_classifier
     transformer --> moe
-    transformer --> kimi
-    moe --> kimi
-    mamba --> kimi
-    transformer --> deepseek
-    moe --> deepseek
+    transformer --> engram
+    transformer --> looped_transformer
+    transformer --> delta_attention
+    moe --> delta_attention
+    mamba --> delta_attention
+    transformer --> compressed_attention
+    moe --> compressed_attention
+    transformer --> loopformer
+    loopformer --> rayuela
+    engram --> rayuela
+    compressed_attention --> rayuela
     transformer --> grokking
     transformer --> rag
     transformer --> rlhf
@@ -139,6 +157,18 @@ flowchart TD
     rlhf --> dpo
     segmentation --> sam
     transformer --> sam
+    gan --> wgan
+    vae --> vqvae
+    gan --> cyclegan
+    vit --> swin
+    transformer --> swin
+    rnn --> convlstm
+    classifier --> convlstm
+    gnn --> dcrnn
+    rnn --> dcrnn
+    text_diffusion --> tile_diffusion
+    diffusion --> dit
+    vit --> dit
 ```
 
 ## Worked examples: molecules in the wild
@@ -149,9 +179,12 @@ flowchart TD
   Nothing new is trained into the sampler — guidance is pure composition.
 - **Latent diffusion** (`latent_diffusion`): vae compresses pixels into a
   latent; diffusion denoises *there*. Two atoms, one modern architecture.
-- **Frontier LMs** (`kimi`, `deepseek`): molecules of transformer + moe
-  (+ mamba's recurrence idea for kimi), each adding its own mechanisms
-  (KDA, CSA/HCA, mHC, MTP) — the taxonomy records exactly which.
+- **Frontier LMs** (`delta_attention`, `compressed_attention`): molecules of transformer + moe
+  (+ mamba's recurrence idea for delta_attention), each adding its own mechanisms
+  (delta rule, CSA/HCA, mHC, MTP) — the taxonomy records exactly which.
+- **Memory and recurrence** (`engram`, `looped_transformer`): one idea each on the
+  transformer: an n-gram lookup ahead of attention, and one block of shared weights
+  run for many passes.
 - **Mini VLM** (`vlm`, composition): the chapter's flagship — patch-encode
   the image (the vit atom's mechanism), project the patch tokens into the
   LM's embedding space, prepend them as a prefix, and let ordinary causal

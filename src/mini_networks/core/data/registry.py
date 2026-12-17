@@ -10,6 +10,7 @@ graph and synthetic datasets. Downloads land under ``data_root`` on first use.
 from __future__ import annotations
 
 import contextlib
+import glob
 import io
 import os
 import urllib.request
@@ -617,20 +618,35 @@ class MNISTImageTextDataset(Dataset):
         return image, tokens, int(label)
 
 
+TEXT_HOLDOUT_FRAC = 0.1  # last 10% of every text file is the held-out split
+
+
+def _split_text(text: str, split: str) -> str:
+    """Contiguous split: train = first 90%, anything else = the last 10%.
+    Contiguous (not interleaved windows) so no test character is ever inside
+    a training window."""
+    cut = int(len(text) * (1 - TEXT_HOLDOUT_FRAC))
+    return text[:cut] if split == "train" else text[cut:]
+
+
 class TextFileDataset(Dataset):
     """Simple character-level text dataset from a single file."""
 
-    def __init__(self, file_path: str, seq_len: int = 128, fast_demo: bool = False):
+    def __init__(self, file_path: str, seq_len: int = 128, fast_demo: bool = False,
+                 split: str = "train"):
         with open(file_path, "r", encoding="utf-8") as f:
             text = f.read()
         if fast_demo:
             text = text[:4096]
         self.file_path = file_path
-        self.text = text
+        # vocabulary from the WHOLE file so both splits share token ids
         chars = sorted(set(text))
+        text = _split_text(text, split)
+        self.text = text
         self.stoi = {c: i for i, c in enumerate(chars)}
         self.itos = {i: c for c, i in self.stoi.items()}
         self.vocab_size = len(chars)
+        self.chars_per_token = 1.0
         data = torch.tensor([self.stoi[c] for c in text], dtype=torch.long)
         self._seq_len = seq_len
         self._data = data
@@ -653,7 +669,7 @@ class TextFileDataset(Dataset):
 
 
 class BPETextFileDataset(Dataset):
-    """Text dataset tokenized with BPE (byte-level pair encoding)."""
+    """Text dataset tokenized with BPE (byte pairs merged inside words)."""
 
     def __init__(
         self,
@@ -661,6 +677,7 @@ class BPETextFileDataset(Dataset):
         seq_len: int = 128,
         bpe_vocab_size: int = 512,
         fast_demo: bool = False,
+        split: str = "train",
     ):
         from mini_networks.models.transformer.tokenizer import BPETokenizer
 
@@ -669,13 +686,18 @@ class BPETextFileDataset(Dataset):
         if fast_demo:
             text = text[:8192]
         self.file_path = file_path
-        self.text = text
 
+        # merges are learned on the TRAIN part only (deterministic, so both
+        # splits get the same tokenizer); the held-out part is only encoded
         tok = BPETokenizer()
-        tok.train(text, vocab_size=bpe_vocab_size, min_frequency=2)
+        tok.train(_split_text(text, "train"), vocab_size=bpe_vocab_size, min_frequency=2)
         self._tokenizer = tok
 
+        text = _split_text(text, split)
+        self.text = text
         ids = tok.encode(text)
+        # what turns a loss per token into bits per character (eval_bpc)
+        self.chars_per_token = len(text) / max(1, len(ids))
         self._data = torch.tensor(ids, dtype=torch.long)
         self._seq_len = seq_len
 
@@ -710,7 +732,7 @@ def get_dataset(
     Factory returning a Dataset for the given name and task mode.
 
     Supported names: "mnist", "fashion_mnist", "kmnist", "tri_mnist"
-    (classification only; labels 0-29), "text_file", "tiny_shakespeare",
+    (classification only; labels 0-29), "text_file", "tiny_shakespeare", "cortazar",
     "synthetic_audio_digits", "synthetic_tabular", "speech_digits",
     "modular_arithmetic", "sam_two_digit", "synthetic_graph", "iris".
 
@@ -801,9 +823,11 @@ def get_dataset(
             )
         else:
             raise ValueError(f"Unknown task: {task}")
-    elif name in ("text_file", "tiny_shakespeare"):
+    elif name in ("text_file", "tiny_shakespeare", "cortazar"):
         file_path = kwargs.get("file_path") or kwargs.get("text_file")
-        if name == "tiny_shakespeare" or not file_path:
+        if name == "cortazar":
+            file_path = _ensure_cortazar(data_root)
+        elif name == "tiny_shakespeare" or not file_path:
             file_path = _ensure_tiny_shakespeare(data_root)
         seq_len = kwargs.get("seq_len", 128)
         tokenizer_type = kwargs.get("tokenizer_type", "char")
@@ -814,8 +838,9 @@ def get_dataset(
                 seq_len=seq_len,
                 bpe_vocab_size=bpe_vocab_size,
                 fast_demo=fast_demo,
+                split=split,
             )
-        return TextFileDataset(file_path=file_path, seq_len=seq_len, fast_demo=fast_demo)
+        return TextFileDataset(file_path=file_path, seq_len=seq_len, fast_demo=fast_demo, split=split)
     elif name == "synthetic_audio_digits":
         return SyntheticAudioDigits(
             n_samples=kwargs.get("n_samples", 1000),
@@ -915,6 +940,25 @@ def _ensure_tiny_shakespeare(data_root: str) -> str:
         log.info("Downloading Tiny Shakespeare...")
         urllib.request.urlretrieve(SHAKESPEARE_URL, path)
     _mark_dataset_ready("Tiny Shakespeare", data_root)
+    return path
+
+
+def _ensure_cortazar(data_root: str) -> str:
+    """Join the Cortázar books in ``data_root/spanish/authors/cortazar/*.txt`` into one file.
+
+    Sorted by file name, a blank line between books, rebuilt when a book is newer
+    than the joined file. The books are not downloadable: copy them there first.
+    """
+    books_dir = os.path.join(data_root, "spanish", "authors", "cortazar")
+    books = sorted(glob.glob(os.path.join(books_dir, "*.txt")))
+    if not books:
+        raise FileNotFoundError(f"No Cortázar books in {books_dir}: copy the .txt files there.")
+    path = os.path.join(data_root, "cortazar.txt")
+    if not os.path.exists(path) or os.path.getmtime(path) < max(os.path.getmtime(b) for b in books):
+        with open(path, "w", encoding="utf-8") as out:
+            for book in books:
+                with open(book, encoding="utf-8") as f:
+                    out.write(f.read() + "\n\n")
     return path
 
 

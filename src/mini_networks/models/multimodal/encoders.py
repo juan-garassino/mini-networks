@@ -6,6 +6,7 @@ from typing import Tuple
 
 import torch
 import torch.nn as nn
+from mini_networks.core.blocks.attention import EncoderLayer
 
 
 class VisionCNNEncoder(nn.Module):
@@ -67,7 +68,7 @@ class TextEncoder(nn.Module):
         self.token = nn.Embedding(vocab_size, d_model)
         self.pos = nn.Parameter(torch.zeros(1, max_len, d_model))
         nn.init.normal_(self.pos, std=0.02)
-        encoder_layer = nn.TransformerEncoderLayer(
+        encoder_layer = EncoderLayer(
             d_model=d_model,
             nhead=n_heads,
             dim_feedforward=d_model * 4,

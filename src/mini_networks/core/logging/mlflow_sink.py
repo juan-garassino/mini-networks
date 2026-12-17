@@ -5,18 +5,21 @@ heavy ``import mlflow`` happens lazily inside ``MLflowSink.__init__``. Every cal
 is wrapped so a flaky tracking backend can never break a training run — the file
 logging in ``Logger`` is the source of truth; MLflow is an additive mirror.
 
-Activated by ``MN_MLFLOW_TRACKING_URI`` — normally the global tracker URL
-(``https://garassino-mlflow-….run.app``); a database URI like ``sqlite:///…``
-also works server-lessly for local dev. Leave ``MN_MLFLOW_ARTIFACT_ROOT`` unset
+Activated by ``MN_MLFLOW_TRACKING_URI`` — the local archive service
+(``LOCAL_TRACKER``, ``make mlflow``), the global tracker URL
+(``https://garassino-mlflow-….run.app``), or a database URI like ``sqlite:///…``. Leave ``MN_MLFLOW_ARTIFACT_ROOT`` unset
 against the HTTP tracker so artifacts proxy through its ``--serve-artifacts``
 root; set it only for serverless DB URIs. Experiment name from
 ``MN_MLFLOW_EXPERIMENT`` (default ``mini-networks``).
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import logging
 import math
 import os
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -27,12 +30,68 @@ ARTIFACT_ROOT_ENV = "MN_MLFLOW_ARTIFACT_ROOT"
 EXPERIMENT_ENV = "MN_MLFLOW_EXPERIMENT"
 DEFAULT_EXPERIMENT = "mini-networks"
 
+LOCAL_TRACKER = "http://127.0.0.1:5001"  # infra/compose/docker-compose.yml
+
 _PARAM_VALUE_MAX = 250  # conservative MLflow param-value length cap
+_MAX_FAILURES = 3  # in a row, then stop trying: a dead tracker must not slow a long training down
+_tracker_down = False  # one warning per process, not one per model
 
 
 def is_mlflow_enabled() -> bool:
     """True when ``MN_MLFLOW_TRACKING_URI`` is set to a non-empty value."""
     return bool(os.environ.get(TRACKING_URI_ENV))
+
+
+def tracker_is_up(url: str = LOCAL_TRACKER, timeout: float = 2.0) -> bool:
+    try:
+        with urllib.request.urlopen(f"{url}/health", timeout=timeout) as response:
+            return response.status == 200
+    except OSError:
+        return False
+
+
+def attach_results(run_id: str, metrics: dict, artifacts_dir: Path | None = None, artifact_path: str | None = None) -> None:
+    """Add what inference measured and made to a run that already ended. Best-effort, like the sink."""
+    if _tracker_down:
+        return
+    try:
+        from mlflow.tracking import MlflowClient
+
+        client = MlflowClient(tracking_uri=os.environ[TRACKING_URI_ENV])
+        for key, value in metrics.items():
+            if _is_number(value):
+                client.log_metric(run_id, f"final_{key}", float(value), step=0)
+        if artifacts_dir is not None and Path(artifacts_dir).is_dir():
+            client.log_artifacts(run_id, str(artifacts_dir), artifact_path)
+        elif artifacts_dir is not None and Path(artifacts_dir).exists():
+            client.log_artifact(run_id, str(artifacts_dir), artifact_path)
+    except Exception as e:
+        log.warning("MLflow attach_results failed: %s", e)
+
+
+def close_abandoned_runs(session: str) -> None:
+    """A hard crash skips Logger.close: don't leave that session's run RUNNING forever."""
+    if _tracker_down:
+        return
+    try:
+        from mlflow.tracking import MlflowClient
+
+        client = MlflowClient(tracking_uri=os.environ[TRACKING_URI_ENV])
+        exp = client.get_experiment_by_name(os.environ.get(EXPERIMENT_ENV, DEFAULT_EXPERIMENT))
+        if exp is None:
+            return
+        for run in client.search_runs([exp.experiment_id], f"tags.session = '{session}' and attributes.status = 'RUNNING'"):
+            with contextlib.redirect_stdout(io.StringIO()):  # MLflow prints a "View run" link per run
+                client.set_terminated(run.info.run_id, status="FAILED")
+    except Exception as e:
+        log.warning("MLflow close_abandoned_runs failed: %s", e)
+
+
+def _give_up(reason: str) -> None:
+    global _tracker_down
+    if not _tracker_down:
+        log.warning("%s", reason)
+    _tracker_down = True
 
 
 def _flatten(d: dict, prefix: str = "", out: dict | None = None) -> dict:
@@ -63,9 +122,12 @@ class MLflowSink:
     def __init__(self, run_name: str, run_dir: Path, artifacts_dir: Path, tags: dict | None = None):
         self._active = False
         self._ended = False
+        self._failures = 0
         self._client = None
         self._run_id = None
         self._artifacts_dir = Path(artifacts_dir)
+        if _tracker_down:
+            return
         try:
             from mlflow.tracking import MlflowClient
         except Exception as e:  # pragma: no cover - exercised only when mlflow absent
@@ -83,7 +145,7 @@ class MLflowSink:
             self._run_id = run.info.run_id
             self._active = True
         except Exception as e:
-            log.warning("MLflow init failed; logging file-only: %s", e)
+            _give_up(f"MLflow init failed; logging file-only: {e}")
 
     @property
     def run_id(self) -> str | None:
@@ -114,8 +176,12 @@ class MLflowSink:
             return
         try:
             self._client.log_metric(self._run_id, key, float(value), step=int(step))
+            self._failures = 0
         except Exception as e:
-            log.warning("MLflow log_metric failed: %s", e)
+            self._failures += 1
+            if self._failures >= _MAX_FAILURES:
+                self._active = False
+                _give_up(f"MLflow stopped answering; continuing file-only: {e}")
 
     def set_tags(self, tags: dict) -> None:
         """Set run tags, stringified and truncated to 250 chars."""
@@ -152,6 +218,7 @@ class MLflowSink:
         self._ended = True
         try:
             self._flush_artifacts()
-            self._client.set_terminated(self._run_id, status=status)
+            with contextlib.redirect_stdout(io.StringIO()):  # MLflow prints a "View run" link per run, across any live display
+                self._client.set_terminated(self._run_id, status=status)
         except Exception as e:
             log.warning("MLflow set_terminated failed: %s", e)

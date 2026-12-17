@@ -96,7 +96,8 @@ class LocalRunsSource(RunSource):
             if not model_dir.is_dir():
                 continue
             for ts_dir in sorted(model_dir.iterdir()):
-                if not ts_dir.is_dir():
+                # training/latest is a shortcut; nano and calibration sessions are not real training
+                if not ts_dir.is_dir() or ts_dir.is_symlink() or ts_dir.name.endswith(("-nano", "-calibration")):
                     continue
                 if _looks_like_run(ts_dir):
                     yield ts_dir
@@ -151,7 +152,7 @@ class LocalRunsSource(RunSource):
         created = datetime.fromtimestamp(d.stat().st_mtime, tz=timezone.utc).isoformat()
         return RunSummary(
             id=rid,
-            model=Path(rid).parts[0],
+            model=d.name if Path(rid).parts[0] == "training" else Path(rid).parts[0],
             source="local",
             status=self._status(d),
             run_name=d.name,
