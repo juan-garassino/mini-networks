@@ -16,7 +16,7 @@ help:
 	@echo "  test-ci               Run tests for CI"
 	@echo "  clean                 Remove caches and stray run output"
 	@echo "  train-nano            Look at the training logs and cards, about a minute"
-	@echo "  train                 Train the 31 picked models on this Mac, pictures first"
+	@echo "  train                 Train the 35 picked models on this Mac, pictures first (about 4.6 h)"
 	@echo "  train-pictures        Train only the models whose output is a picture"
 	@echo "  train-pictures-nano   See how that looks in the terminal, about a minute"
 	@echo "  train-cond-diffusion  Train the class-conditioned diffusion model, then draw (DATASET=mnist|fashion_mnist|kmnist|tri_mnist, TIER=M)"
