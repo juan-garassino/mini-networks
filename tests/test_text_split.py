@@ -27,3 +27,28 @@ class TestTextSplit:
         full = open(path, encoding="utf-8").read()
         assert train.text + test.text == full
         assert train.tokenizer.merges == test.tokenizer.merges
+
+
+class TestCortazar:
+    """The cortazar dataset joins the books in name order and keeps the same split."""
+
+    def _books(self, tmp_path):
+        books = tmp_path / "spanish" / "authors" / "cortazar"
+        books.mkdir(parents=True)
+        (books / "b.txt").write_text("segundo libro " * 40, encoding="utf-8")
+        (books / "a.txt").write_text("primer libro " * 40, encoding="utf-8")
+        return books
+
+    def test_joins_books_in_order(self, tmp_path):
+        self._books(tmp_path)
+        train = get_dataset("cortazar", str(tmp_path), split="train", seq_len=16)
+        test = get_dataset("cortazar", str(tmp_path), split="test", seq_len=16)
+        joined = (tmp_path / "cortazar.txt").read_text(encoding="utf-8")
+        assert joined.startswith("primer libro") and "\n\nsegundo libro" in joined
+        assert train.text + test.text == joined
+
+    def test_missing_books_say_where_to_put_them(self, tmp_path):
+        import pytest
+
+        with pytest.raises(FileNotFoundError, match="spanish/authors/cortazar"):
+            get_dataset("cortazar", str(tmp_path), split="train", seq_len=16)

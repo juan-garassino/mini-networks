@@ -10,6 +10,7 @@ graph and synthetic datasets. Downloads land under ``data_root`` on first use.
 from __future__ import annotations
 
 import contextlib
+import glob
 import io
 import os
 import urllib.request
@@ -731,7 +732,7 @@ def get_dataset(
     Factory returning a Dataset for the given name and task mode.
 
     Supported names: "mnist", "fashion_mnist", "kmnist", "tri_mnist"
-    (classification only; labels 0-29), "text_file", "tiny_shakespeare",
+    (classification only; labels 0-29), "text_file", "tiny_shakespeare", "cortazar",
     "synthetic_audio_digits", "synthetic_tabular", "speech_digits",
     "modular_arithmetic", "sam_two_digit", "synthetic_graph", "iris".
 
@@ -822,9 +823,11 @@ def get_dataset(
             )
         else:
             raise ValueError(f"Unknown task: {task}")
-    elif name in ("text_file", "tiny_shakespeare"):
+    elif name in ("text_file", "tiny_shakespeare", "cortazar"):
         file_path = kwargs.get("file_path") or kwargs.get("text_file")
-        if name == "tiny_shakespeare" or not file_path:
+        if name == "cortazar":
+            file_path = _ensure_cortazar(data_root)
+        elif name == "tiny_shakespeare" or not file_path:
             file_path = _ensure_tiny_shakespeare(data_root)
         seq_len = kwargs.get("seq_len", 128)
         tokenizer_type = kwargs.get("tokenizer_type", "char")
@@ -937,6 +940,25 @@ def _ensure_tiny_shakespeare(data_root: str) -> str:
         log.info("Downloading Tiny Shakespeare...")
         urllib.request.urlretrieve(SHAKESPEARE_URL, path)
     _mark_dataset_ready("Tiny Shakespeare", data_root)
+    return path
+
+
+def _ensure_cortazar(data_root: str) -> str:
+    """Join the Cortázar books in ``data_root/spanish/authors/cortazar/*.txt`` into one file.
+
+    Sorted by file name, a blank line between books, rebuilt when a book is newer
+    than the joined file. The books are not downloadable: copy them there first.
+    """
+    books_dir = os.path.join(data_root, "spanish", "authors", "cortazar")
+    books = sorted(glob.glob(os.path.join(books_dir, "*.txt")))
+    if not books:
+        raise FileNotFoundError(f"No Cortázar books in {books_dir}: copy the .txt files there.")
+    path = os.path.join(data_root, "cortazar.txt")
+    if not os.path.exists(path) or os.path.getmtime(path) < max(os.path.getmtime(b) for b in books):
+        with open(path, "w", encoding="utf-8") as out:
+            for book in books:
+                with open(book, encoding="utf-8") as f:
+                    out.write(f.read() + "\n\n")
     return path
 
 

@@ -163,7 +163,7 @@ compositions (the taxonomy DAG in `core/taxonomy.py`, see docs chapter 14).
 The shared registry lives in `src/mini_networks/core/data/registry.py`.
 - Vision datasets: `mnist`, `fashion_mnist`, `kmnist`, `tri_mnist` (all three, 30 classes).
 - Vision task modes: `classification`, `binary_segmentation`, `multiclass_segmentation`, `detection`, `clip`, `contrastive`.
-- Text datasets: `text_file`, `tiny_shakespeare`.
+- Text datasets: `text_file`, `tiny_shakespeare`, `cortazar` (Cortázar's eight books, Spanish; put the `.txt` files in `data/spanish/authors/cortazar/`, they aren't downloaded).
 - Audio / tabular: `speech_digits`, `synthetic_audio_digits`, `iris`, `synthetic_tabular`.
 - How to add one: `docs/adding_datasets.md`.
 
