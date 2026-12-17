@@ -80,18 +80,6 @@ All three families expose the **same interface** so trainers are drop-in compati
   `seq_len` window each step, like `TransformerLM.generate()` (the educational fast-path
   of carrying state lives in the RNN chapter above).
 
-### Mini Engram — `src/mini_networks/models/engram/` (registry: `engram`)
-
-A transformer with a memory ahead of attention (after "Conditional Memory via
-Scalable Lookup", arXiv 2601.07372). Every suffix n-gram is hashed to a row of a
-learned table, the rows are gated by the hidden state, and the result joins the
-residual stream before attention runs. It isn't a vector database: the index is a
-fixed O(1) hash, and only the rows learn, by ordinary backprop, at 5x the learning
-rate and with no weight decay. `use_engram=False` is the plain transformer, so the
-eval_loss column says what the memory is worth. The paper reports no char-level
-results, and a character n-gram is a much weaker fact than a multi-token entity, so
-expect a modest gain at this scale. `gate_open` reports how much the model uses it.
-
 ### Mini looped transformer — `src/mini_networks/models/looped_transformer/` (registry: `looped_transformer`)
 
 One weight-tied block run for several passes, re-injecting the input each time
@@ -273,6 +261,35 @@ loss term is added.
 `eval_loss` is measured on the **last 10% of the text, which no model trains
 on** (since 2026-12-14; before that the text datasets ignored `split` and every
 LM was scored on its own training windows).
+
+## Memory and loops, head to head on Cortázar
+
+Two machines built a memory and a loop independently: an Engram each, and two
+looped transformers from different papers. They were raced on the same data
+(Cortázar's eight books, character level, the last 10% held out), the same budget
+(4,000 batches of 128 random windows of 128 characters, one AdamW at 1e-3) and
+the same Apple GPU, twice (seeds 42 and 7). Held-out loss, nats per character:
+
+| | seed 42 | seed 7 | mean | memory off | params |
+|---|---|---|---|---|---|
+| transformer (4 layers) | 1.386 | 1.393 | 1.390 | | 580k |
+| engram, kept | 1.342 | 1.336 | 1.339 | 2.63 | 745k |
+| engram, the other build | 1.349 | 1.339 | 1.344 | 2.65 | 761k |
+
+| | 1 pass | 2 passes | 4 passes | 8 passes (mean) | params | minutes |
+|---|---|---|---|---|---|---|
+| loopformer (2 shared blocks) | 1.76 | 1.57 | 1.41 | 1.364 (1.349 / 1.380) | 512k | 11–14 |
+| looped_transformer (2 shared blocks) | 1.75 | 1.53 | 1.40 | 1.382 (1.382 / 1.382) | 381k | 7–9 |
+
+- Both Engrams beat the plain transformer by about 0.05 and lean hard on the
+  lookup: with it unplugged the loss almost doubles. The gap between them is
+  smaller than the gap between seeds, so the one `rayuela` is built on stays.
+- The loops tie at full depth: loopformer's lead is smaller than its own swing
+  between seeds. Stopped early, the looped transformer, which scores every pass
+  in training, is as good or better, with fewer weights and in less time.
+  loopformer's case is that one model serves every budget it was asked for. Both
+  stay: they teach different ideas.
+- Two shared blocks run 8 times match a 4-layer transformer with fewer weights.
 
 ## Try it
 
