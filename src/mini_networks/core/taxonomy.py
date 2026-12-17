@@ -123,7 +123,7 @@ def _d(builds_on: tuple[str, ...], introduces: tuple[str, ...] = (), note: str =
 # Trained and in the API, but not on the playground's maps yet: every design's layout is
 # drafted model by model, so a model joins /web/taxonomy once its castle, station and
 # diagram exist.
-NOT_ON_THE_MAPS = frozenset({"engram", "looped_transformer"})
+NOT_ON_THE_MAPS = frozenset({"engram", "looped_transformer", "loopformer", "rayuela", "tile_diffusion", "dit"})
 
 MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     # -------------------------------------------------------- 16 elementary atoms
