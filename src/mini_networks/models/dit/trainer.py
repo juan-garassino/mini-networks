@@ -147,6 +147,8 @@ class DiTTrainer(BaseTrainer):
     def train(self, config: BaseConfig, dataloader: DataLoader, logger: Logger) -> None:
         assert isinstance(config, DiTConfig)
         self._take_world(dataloader.dataset)
+        for name in WORLD_FILES:  # first, so a mid-run save can already be loaded and drawn from
+            shutil.copy(dataloader.dataset.folder / name, logger.artifact_path(name))
         net = self._build(config)
         ema = self.model = copy.deepcopy(net).requires_grad_(False).eval()
         diffusion = self._diffusion(config)
@@ -197,8 +199,6 @@ class DiTTrainer(BaseTrainer):
             log.info("  [dit] keeping the EMA weights with the best held-out loss, %.4f", best)
             ema.load_state_dict(torch.load(logger.artifact_path("model_ema.pt"), map_location=config.device,
                                            weights_only=True))
-        for name in WORLD_FILES:
-            shutil.copy(dataloader.dataset.folder / name, logger.artifact_path(name))
 
     @torch.no_grad()
     def _heldout_loss(self, config: DiTConfig, dataloader: DataLoader) -> float:

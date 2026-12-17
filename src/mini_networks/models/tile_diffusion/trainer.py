@@ -104,6 +104,8 @@ class TileDiffusionTrainer(BaseTrainer):
     def train(self, config: BaseConfig, dataloader: DataLoader, logger: Logger) -> None:
         assert isinstance(config, TileDiffusionConfig)
         self._take_world(dataloader.dataset)
+        for name in WORLD_FILES:  # first, so a mid-run save can already be loaded and drawn from
+            shutil.copy(dataloader.dataset.folder / name, logger.artifact_path(name))
         model = self.model = self._build(config)
         optimizer = optim.AdamW(model.parameters(), lr=config.learning_rate)
         logger.log_config(config.model_dump())
@@ -124,9 +126,6 @@ class TileDiffusionTrainer(BaseTrainer):
             logger.log_metrics(epoch, {"loss": total / max(1, n), "epoch": epoch})
             log.info("  epoch %d  loss %.4f", epoch, total / max(1, n))
         torch.save(model.state_dict(), logger.artifact_path("model.pt"))
-        folder = dataloader.dataset.folder
-        for name in WORLD_FILES:
-            shutil.copy(folder / name, logger.artifact_path(name))
 
     # ------------------------------------------------------------------
     # Evaluation
