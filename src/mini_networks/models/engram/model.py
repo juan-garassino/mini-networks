@@ -1,30 +1,33 @@
-"""Mini Engram: a transformer with a hashed n-gram memory ahead of attention.
+"""Mini Engram — a transformer LM with a hashed n-gram lookup memory.
 
-Key idea (Conditional Memory via Scalable Lookup, DeepSeek, arXiv 2601.07372):
-a model spends early depth rebuilding static facts about multi-token sequences.
-Give it a lookup instead. Every suffix n-gram is hashed to a row of a learned
-table, the rows are gated by the current hidden state, and the result joins the
-residual stream before attention runs. Computation handles what depends on
-context; memory handles what doesn't. It is not a vector database: the index is
-a fixed hash (O(1), no nearest-neighbour search), and only the rows are learned,
-by ordinary backprop.
+Faithful mini of Engram (arXiv 2601.07372; in production in DeepSeek
+V4.1-Flash, arXiv 2609.19969). The zoo's plain ``TransformerLM`` plus exactly
+one thing: before attention in the first blocks, each position looks up the
+n-grams that END at it in hashed embedding tables, and a gate computed from the
+hidden state decides how much of what came back to add.
 
-Key equations:
-  Suffix n-gram  g_{t,n} = (x_{t-n+1}, ..., x_t)
-  Multi-head     e_t = concat over n, k of E_{n,k}[phi_{n,k}(g_{t,n})]     (Eqs 1-2)
-  Gate           a_t = sigma(RMSNorm(h_t)' RMSNorm(W_K e_t) / sqrt(d)),
-                 v_t = a_t W_V e_t                                         (Eqs 3-4)
-  Causal conv    Y = SiLU(Conv1D(RMSNorm(V))) + V, zero-init conv          (Eq 5)
-  Residual       H <- H + Y, then the usual attention and FFN
+    canonical ids  z_t = canon[token_t]          (lowercase, whitespace folded)
+    n-gram         g_{t,n} = (z_{t-n+1}, …, z_t)             n in {2, 3}
+    K hash heads   i_{t,n,k} = (XOR_j  z_{t-j} * m_{n,k,j})  mod  P_{n,k}
+    memory         e_t = concat_{n,k}  E_{n,k}[i_{t,n,k}]
+    gate           s_t = <rms(W_K e_t), rms(h_t)> / sqrt(d)
+                   s_t <- sign(s_t) * sqrt(|s_t|)
+    write          h_t <- h_t + sigmoid(s_t) * W_V e_t
 
-Deliberately simplified vs the paper: no tokenizer compression (it merges
-subword variants, and a char vocabulary has none worth merging); one Engram
-layer and one branch, so no per-branch W_K and no mHC; no MoE, so the paper's
-U-shaped MoE-vs-memory trade (best near 20-25% of the sparse budget) isn't
-reproduced; the sharding and prefetch machinery is what makes 100B-parameter
-tables practical and has no job here. The paper reports no char-level results,
-and a char n-gram is a much weaker fact than a multi-token entity, so a small
-gain here is an honest outcome: `use_engram=False` is the control.
+Why the gate exists: a hash table collides, so a slot holds a blend of every
+n-gram that landed there. The lookup is context-free; the hidden state is not.
+The gate lets context veto a retrieved vector that does not fit.
+
+Deliberately simplified
+- Character vocabulary (65 symbols), where a 2-gram is a weak key. The tables
+  are kept small on purpose (509 and 1021 slots, prime-sized) so collisions are
+  real and the gate has work to do.
+- No short convolution after the gate (the production model dropped it).
+- One AdamW for everything (the paper trains tables on Adam at 5x LR with no
+  weight decay).
+- No multi-branch (mHC) hidden state: one gate per position.
+- Our choice, not the paper's: the tables are shared by the insertion points;
+  each insertion point has its own W_K and W_V.
 """
 from __future__ import annotations
 
@@ -32,70 +35,105 @@ import math
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
-from mini_networks.core.blocks.norm import RMSNorm
 from mini_networks.models.transformer.model import TransformerLM
 
-_BASE = 257  # one more than any byte id, so a padded (empty) slot can't alias a real token
+
+def rms(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+    """Parameter-free RMS normalization over the last dimension."""
+    return x * torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + eps)
 
 
-class EngramMemory(nn.Module):
-    """Learned n-gram tables behind a fixed hash, gated by the hidden state."""
+def primes_from(start: int, count: int) -> list[int]:
+    """The first ``count`` primes >= start (one table size per hash head)."""
+    found: list[int] = []
+    n = max(2, start)
+    while len(found) < count:
+        if all(n % p for p in range(2, int(math.isqrt(n)) + 1)):
+            found.append(n)
+        n += 1
+    return found
+
+
+class NgramMemory(nn.Module):
+    """Hashed n-gram embedding tables: token ids [B, T] -> memory e [B, T, d]."""
 
     def __init__(
         self,
+        vocab_size: int,
         d_model: int,
-        orders: list[int],
-        tables: list[int],
-        heads: int = 2,
-        dim: int = 16,
-        kernel: int = 4,
+        orders: tuple[int, ...] = (2, 3),
+        hash_heads: int = 4,
+        table_sizes: tuple[int, ...] = (509, 1021),
+        seed: int = 0,
     ):
         super().__init__()
-        self.orders, self.heads = list(orders), heads
-        self.sizes = [m for m in tables for _ in range(heads)]
-        self.rows = nn.ModuleList([nn.Embedding(m, dim) for m in self.sizes])
-        # phi_{n,k}: odd multipliers, kept in the checkpoint so a reload hashes the same way
-        seed = torch.Generator().manual_seed(0)
-        self.register_buffer("multipliers", torch.randint(1 << 15, 1 << 30, (len(self.rows),), generator=seed) * 2 + 1)
-        width = dim * len(self.rows)
-        self.w_k = nn.Linear(width, d_model, bias=False)
-        self.w_v = nn.Linear(width, d_model, bias=False)
-        self.norm_h = RMSNorm(d_model)
-        self.norm_k = RMSNorm(d_model)
-        self.norm_v = RMSNorm(d_model)
-        self.d_model = d_model
-        self.pad = (kernel - 1) * max(orders)
-        self.conv = nn.Conv1d(d_model, d_model, kernel, padding=self.pad, dilation=max(orders), groups=d_model)
-        nn.init.zeros_(self.conv.weight)  # starts as the gated lookup alone
-        nn.init.zeros_(self.conv.bias)
-        self.last_gate = 0.0
+        if len(orders) != len(table_sizes):
+            raise ValueError("one table size per n-gram order")
+        n_heads_total = len(orders) * hash_heads
+        if d_model % n_heads_total:
+            raise ValueError(f"d_model {d_model} must divide by orders x hash_heads = {n_heads_total}")
+        self.orders = tuple(orders)
+        self.hash_heads = hash_heads
 
-    def indices(self, tokens: torch.Tensor) -> list[torch.Tensor]:
-        """Table row per position, per order and head. Deterministic: only the rows learn."""
+        # token id -> canonical id; identity until the trainer installs the
+        # tokenizer's case/whitespace folding. Saved with the checkpoint.
+        self.register_buffer("canon", torch.arange(vocab_size))
+
+        gen = torch.Generator().manual_seed(seed)
+        sizes: list[int] = []
+        for n, start in zip(self.orders, table_sizes):
+            # odd multipliers, one per (head, position in the n-gram)
+            mult = torch.randint(1, 2**20, (hash_heads, n), generator=gen) * 2 + 1
+            self.register_buffer(f"mult_{n}", mult)
+            self.register_buffer(f"primes_{n}", torch.tensor(primes_from(start, hash_heads)))
+            sizes.extend(primes_from(start, hash_heads))
+        offsets = torch.tensor([0] + sizes[:-1]).cumsum(0)
+        self.register_buffer("offsets", offsets.view(len(self.orders), hash_heads))
+        # every head's table lives in one embedding, addressed by offset
+        self.tables = nn.Embedding(sum(sizes), d_model // n_heads_total)
+        nn.init.normal_(self.tables.weight, std=0.02)
+
+    def hash_ids(self, tokens: torch.Tensor) -> torch.Tensor:
+        """Slot index per (order, head): [B, T, orders, hash_heads], each in its own table."""
+        z = self.canon[tokens] + 1                     # 0 is the left-padding id
         out = []
-        for i, order in enumerate(self.orders):
-            code = tokens + 1
-            for back in range(1, order):
-                code = code * _BASE + F.pad(tokens[:, :-back] + 1, (back, 0)) if back < tokens.shape[1] else code * _BASE
-            for head in range(self.heads):
-                slot = i * self.heads + head
-                out.append(((code * self.multipliers[slot]) ^ (code // 128)) % self.sizes[slot])
-        return out
+        for row, n in enumerate(self.orders):
+            mult = getattr(self, f"mult_{n}")          # [K, n]
+            h = torch.zeros(*z.shape, self.hash_heads, dtype=torch.long, device=z.device)
+            for j in range(n):                         # j tokens back; never forward
+                back = torch.nn.functional.pad(z, (j, 0))[:, : z.shape[1]]
+                h = h ^ (back.unsqueeze(-1) * mult[:, j])
+            out.append(h % getattr(self, f"primes_{n}") + self.offsets[row])
+        return torch.stack(out, dim=2)
 
-    def forward(self, tokens: torch.Tensor, hidden: torch.Tensor) -> torch.Tensor:
-        e = torch.cat([row(ix) for row, ix in zip(self.rows, self.indices(tokens))], dim=-1)
-        k = self.w_k(e)
-        gate = torch.sigmoid((self.norm_h(hidden) * self.norm_k(k)).sum(-1, keepdim=True) / math.sqrt(self.d_model))
-        self.last_gate = float(gate.detach().mean())
-        v = gate * self.w_v(e)
-        T = tokens.shape[1]
-        return F.silu(self.conv(self.norm_v(v).transpose(1, 2))[:, :, :T].transpose(1, 2)) + v
+    def forward(self, tokens: torch.Tensor) -> torch.Tensor:
+        return self.tables(self.hash_ids(tokens)).flatten(2)
+
+
+class MemoryGate(nn.Module):
+    """Context-aware write: h += sigmoid(s) * W_V e, with s from <W_K e, h>."""
+
+    def __init__(self, d_model: int):
+        super().__init__()
+        # no biases: an all-zero memory writes exactly nothing
+        self.key = nn.Linear(d_model, d_model, bias=False)
+        self.value = nn.Linear(d_model, d_model, bias=False)
+
+    def read(self, h: torch.Tensor, e: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """(what to add to h, the gate in (0, 1) that scaled it)."""
+        s = (rms(self.key(e)) * rms(h)).sum(-1, keepdim=True) / math.sqrt(h.shape[-1])
+        s = torch.sign(s) * torch.sqrt(s.abs() + 1e-12)
+        gate = torch.sigmoid(s)
+        return gate * self.value(e), gate
+
+    def forward(self, h: torch.Tensor, e: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        write, gate = self.read(h, e)
+        return h + write, gate
 
 
 class EngramLM(TransformerLM):
-    """TransformerLM with the memory added to one early block's input."""
+    """TransformerLM that reads the n-gram memory before the listed blocks."""
 
     def __init__(
         self,
@@ -106,28 +144,31 @@ class EngramLM(TransformerLM):
         d_ff: int = 256,
         seq_len: int = 128,
         dropout: float = 0.1,
-        use_engram: bool = True,
-        engram_layer: int = 1,
-        engram_orders: list[int] | None = None,
-        engram_tables: list[int] | None = None,
-        engram_heads: int = 2,
-        engram_dim: int = 16,
+        memory_layers: tuple[int, ...] = (0, 1),
+        ngram_orders: tuple[int, ...] = (2, 3),
+        hash_heads: int = 4,
+        table_sizes: tuple[int, ...] = (509, 1021),
+        hash_seed: int = 0,
     ):
         super().__init__(vocab_size, d_model, n_heads, n_layers, d_ff, seq_len, dropout)
-        self.engram_layer = engram_layer
-        self.engram = (
-            EngramMemory(d_model, engram_orders or [2, 3], engram_tables or [1021, 4093], engram_heads, engram_dim)
-            if use_engram else None
-        )
+        if any(not 0 <= i < n_layers for i in memory_layers):
+            raise ValueError(f"memory_layers {memory_layers} outside 0..{n_layers - 1}")
+        self.memory = NgramMemory(vocab_size, d_model, ngram_orders, hash_heads, table_sizes, hash_seed)
+        self.gates = nn.ModuleDict({str(i): MemoryGate(d_model) for i in memory_layers})
+        self.memory_enabled = True        # False = the same backbone with the memory unplugged
+        self.last_gate_mean = torch.tensor(0.0)
 
     def forward(self, tokens: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Returns (logits [B, T, V], total_aux_loss scalar)."""
+        """Returns (logits [B, T, V], 0) — there is no auxiliary loss."""
         positions = torch.arange(tokens.shape[1], device=tokens.device).unsqueeze(0)
         x = self.token_embed(tokens) + self.pos_embed(positions)
-        total_aux = torch.tensor(0.0, device=tokens.device)
+        e = self.memory(tokens) if self.memory_enabled else None
+        gates = []
         for i, block in enumerate(self.blocks):
-            if self.engram is not None and i == self.engram_layer:
-                x = x + self.engram(tokens, x)
-            x, aux = block(x)
-            total_aux = total_aux + aux
-        return self.lm_head(self.norm(x)), total_aux
+            if e is not None and str(i) in self.gates:
+                x, gate = self.gates[str(i)](x, e)
+                gates.append(gate.detach().mean())
+            x, _ = block(x)
+        if gates:
+            self.last_gate_mean = torch.stack(gates).mean()
+        return self.lm_head(self.norm(x)), torch.tensor(0.0, device=tokens.device)

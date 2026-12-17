@@ -27,6 +27,8 @@ MODEL_NAMES: list[str] = [
     "compressed_attention",
     "engram",
     "looped_transformer",
+    "loopformer",
+    "rayuela",
     "grokking",
     "text_diffusion",
     "rpp_classifier",
@@ -61,6 +63,8 @@ MODEL_NAMES: list[str] = [
     "swin",
     "convlstm",
     "dcrnn",
+    "tile_diffusion",
+    "dit",
 ]
 
 
@@ -98,6 +102,10 @@ def get_model_registry() -> dict:
     from mini_networks.models.grokking.trainer import GrokkingTrainer, make_grokking_dataloader
     from mini_networks.models.text_diffusion.config import TextDiffusionConfig
     from mini_networks.models.text_diffusion.trainer import TextDiffusionTrainer
+    from mini_networks.models.tile_diffusion.config import TileDiffusionConfig
+    from mini_networks.models.tile_diffusion.trainer import TileDiffusionTrainer, make_tile_diffusion_dataloader
+    from mini_networks.models.dit.config import DiTConfig
+    from mini_networks.models.dit.trainer import DiTTrainer, make_dit_dataloader
     from mini_networks.models.rpp_classifier.config import RPPClassifierConfig
     from mini_networks.models.rpp_classifier.trainer import RPPClassifierTrainer, make_rpp_classifier_dataloader
     from mini_networks.models.gnn.config import GNNConfig
@@ -117,6 +125,10 @@ def get_model_registry() -> dict:
     from mini_networks.models.engram.trainer import EngramTrainer
     from mini_networks.models.looped_transformer.config import LoopedTransformerConfig
     from mini_networks.models.looped_transformer.trainer import LoopedTransformerTrainer
+    from mini_networks.models.loopformer.config import LoopformerConfig
+    from mini_networks.models.rayuela.config import RayuelaConfig
+    from mini_networks.models.rayuela.trainer import RayuelaTrainer
+    from mini_networks.models.loopformer.trainer import LoopformerTrainer
     from mini_networks.models.dpo.config import DPOConfig
     from mini_networks.models.dpo.trainer import DPOTrainer, make_dpo_dataloader
     from mini_networks.models.vae.config import VAEConfig
@@ -205,6 +217,8 @@ def get_model_registry() -> dict:
         "compressed_attention": (CompressedAttentionConfig, CompressedAttentionTrainer, make_transformer_dataloader),
         "engram": (EngramConfig, EngramTrainer, make_transformer_dataloader),
         "looped_transformer": (LoopedTransformerConfig, LoopedTransformerTrainer, make_transformer_dataloader),
+        "loopformer": (LoopformerConfig, LoopformerTrainer, make_transformer_dataloader),
+        "rayuela": (RayuelaConfig, RayuelaTrainer, make_transformer_dataloader),
         "grokking": (GrokkingConfig, GrokkingTrainer, make_grokking_dataloader),
         "text_diffusion": (TextDiffusionConfig, TextDiffusionTrainer, make_transformer_dataloader),
         "rpp_classifier": (RPPClassifierConfig, RPPClassifierTrainer, make_rpp_classifier_dataloader),
@@ -239,4 +253,6 @@ def get_model_registry() -> dict:
         "swin": (SwinConfig, SwinTrainer, make_swin_dataloader),
         "convlstm": (ConvLSTMConfig, ConvLSTMTrainer, make_convlstm_dataloader),
         "dcrnn": (DCRNNConfig, DCRNNTrainer, make_dcrnn_dataloader),
+        "tile_diffusion": (TileDiffusionConfig, TileDiffusionTrainer, make_tile_diffusion_dataloader),
+        "dit": (DiTConfig, DiTTrainer, make_dit_dataloader),
     }

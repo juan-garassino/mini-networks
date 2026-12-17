@@ -1,6 +1,7 @@
 """TransformerLM trainer: next-token CE (+ MoE aux loss) on a text file, text generation."""
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import torch
@@ -19,6 +20,16 @@ from mini_networks.models.transformer.tokenizer import CharTokenizer
 import logging
 
 log = logging.getLogger(__name__)
+
+
+def with_bpc(metrics: dict, dataset) -> dict:
+    """Add eval_bpc, bits per character: eval_loss is nats per TOKEN, so it
+    cannot be compared across tokenizers; divided by the split's characters
+    per token it can."""
+    chars_per_token = getattr(dataset, "chars_per_token", None)
+    if chars_per_token:
+        metrics["eval_bpc"] = metrics["eval_loss"] / (math.log(2) * chars_per_token)
+    return metrics
 
 
 class TransformerTrainer(BaseTrainer):
@@ -65,6 +76,14 @@ class TransformerTrainer(BaseTrainer):
     def _optimizer(self, model: TransformerLM, config: TransformerConfig) -> optim.Optimizer:
         return optim.AdamW(model.parameters(), lr=config.learning_rate)
 
+    def _loss(self, model, x: torch.Tensor, y: torch.Tensor, vocab_size: int) -> tuple[torch.Tensor, dict[str, float]]:
+        """One training step's loss. Returns (loss, named parts logged per epoch).
+
+        The one place a subclass changes the objective (see models/loopformer).
+        """
+        logits, aux = model(x)
+        return F.cross_entropy(logits.view(-1, vocab_size), y.view(-1)) + aux, {}
+
     def train(self, config: BaseConfig, dataloader: DataLoader, logger: Logger) -> None:
         """Fit a fresh model with AdamW + grad-clip 1.0 on next-token cross-entropy + MoE aux loss.
 
@@ -92,18 +111,21 @@ class TransformerTrainer(BaseTrainer):
         for epoch in range(config.effective_epochs):
             model.train()
             total_loss = 0.0
+            totals: dict[str, float] = {}
             for x, y in dataloader:
                 x = x.to(config.device)
                 y = y.to(config.device)
-                logits, aux = model(x)
-                loss = F.cross_entropy(logits.view(-1, actual_vocab_size), y.view(-1)) + aux
+                loss, parts = self._loss(model, x, y, actual_vocab_size)
                 optimizer.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 optimizer.step()
                 total_loss += loss.item()
-            avg = total_loss / max(1, len(dataloader))
-            logger.log_metrics(epoch, {"loss": avg, "epoch": epoch})
+                for key, value in parts.items():
+                    totals[key] = totals.get(key, 0.0) + value
+            n = max(1, len(dataloader))
+            avg = total_loss / n
+            logger.log_metrics(epoch, {"loss": avg, "epoch": epoch, **{k: v / n for k, v in totals.items()}})
             log.info(f"  epoch {epoch}  loss {avg:.4f}")
 
         torch.save(model.state_dict(), logger.artifact_path("model.pt"))
@@ -130,7 +152,7 @@ class TransformerTrainer(BaseTrainer):
                 y = y.to(config.device)
                 logits, _ = model(x)
                 total_loss += F.cross_entropy(logits.view(-1, actual_vocab_size), y.view(-1)).item()
-        return {"eval_loss": total_loss / max(1, len(dataloader))}
+        return with_bpc({"eval_loss": total_loss / max(1, len(dataloader))}, ds)
 
     def infer(self, config: BaseConfig, inputs: Any) -> Any:
         """Generate text from a prompt.

@@ -2,7 +2,7 @@
 
 > **021-bootcamp dependency**: `mini-networks` is used as an editable uv dependency in `005-products/021-bootcamp/` (phases 3, 6). Weeks 6, 7, and 13 import directly from `mini_networks.ch0X` for lab exercises. Do not break the public API of existing chapter modules.
 
-Educational ML lab: 52 models and 23 cross-model compositions sharing one
+Educational ML lab: 56 models and 23 cross-model compositions sharing one
 runtime contract, one data registry, one logging format, and one quality gate.
 Owner-facing reference lab with a graphical **playground** (Observatory).
 Nano S-tier runs locally (CPU) for the gate/dev; **M/L training runs on GCP
@@ -34,6 +34,25 @@ core/
   sweep_report.py    CheckResult + report.{md,json} writers (stdlib-only)
   checkpoints.py     latest_run_dir / find_resumable_run
   data/registry.py   get_dataset/get_dataloader — MNIST task modes, text, audio, tabular
+                     (text files: contiguous split, train = first 90%, any other
+                     split = last 10% — LM eval_loss is held-out since 2026-12-14;
+                     text datasets expose chars_per_token, which the
+                     transformer-family trainers use to report eval_bpc, bits per
+                     character, the only loss unit comparable across tokenizers.
+                     tokenizer_type="bpe": models/transformer/tokenizer.py, byte
+                     pairs merged inside words only; use a small vocabulary on a
+                     small corpus, e.g. bpe_vocab_size=1024 on 2M characters)
+  data/gameboy.py    Game Boy screens as 20x18 grids of tile-picture ids for
+                     tile_diffusion: read_pokered (pret/pokered disassembly,
+                     read at HEAD via git show, never the working tree) and
+                     synthetic_world (drawn tiles; the default, built on first
+                     use) write data/gameboy/<source>/{tiles,allowed}.npy +
+                     screens_{train,test}.npz + world.json; whole maps held
+                     out; each map's 3-block margin shows its connected
+                     neighbours' edges (border block elsewhere, as in the
+                     game); block_validity / nearest_distance / render helpers.
+                     Pokémon data stays local (gitignored), never committed,
+                     never registered or served by the public app
   logging/logger.py  Logger → runs/<name>/<ts>/{metrics.jsonl,config.yaml,artifacts/}
   logging/mlflow_sink.py  optional env-gated MLflow mirror (MN_MLFLOW_TRACKING_URI);
                      Logger dual-writes; ended by Logger.close() + atexit net
@@ -46,6 +65,55 @@ models/<name>/       config.py + model.py + trainer.py per model
                      2607.24653 / 2606.19348; engram + looped_transformer add an n-gram memory
                      and weight-tied recurrence, after arXiv 2601.07372 / 2510.25741 — all on the
                      transformer text lineage; see docs/06)
+                     loopformer = mini LoopFormer (arXiv 2602.11451): 2 shared
+                     blocks x 8 loops, (t, dt) conditioning, objective
+                     CE(full) + 0.1 CE(short) + 0.1 MSE(short, stopgrad full);
+                     its trainer overrides only TransformerTrainer._loss (the
+                     one objective hook: returns (loss, parts logged per
+                     epoch)); evaluate adds eval_loss_m<M> per loop budget.
+                     engram = mini Engram (arXiv 2601.07372): `transformer` +
+                     hashed 2/3-gram tables (4 hash heads each) read through
+                     a context gate before attention in blocks 0-1; plain CE;
+                     evaluate adds eval_loss_no_memory + gate_mean. The
+                     trainer installs the tokenizer's case/whitespace folding
+                     into the saved `memory.canon` buffer.
+                     rayuela = the one network: RayuelaLM(LoopFormerLM) whose
+                     shared block (RayuelaBlock, passed to LoopFormerLM via
+                     its `block=` factory) reads engram's memory first and
+                     uses compressed_attention's FineGrainedMoEFFN as its feed-forward; same
+                     _loss as loopformer; use_memory/use_experts both off ==
+                     loopformer exactly (tested). evaluate adds
+                     eval_loss_no_memory, gate_mean, route_switch_rate.
+                     loopformer + rayuela take n_prelude / n_coda: unshared
+                     layers run once before / after the loop (default 0).
+                     grpo tunes its built-in small LM (default) or ANY trained
+                     zoo LM: base_model=<registry name> + init_from=<artifacts
+                     dir>; reward="heuristic" | "judge" (a classifier trained on
+                     real vs reference-model continuations; a second judge that
+                     is never the reward checks for reward hacking). The tuned
+                     run's config.yaml carries the base model's config
+                     (base_fields). rlhf/grpo/rl_rlhf_maze share
+                     rlhf.trainer.kl_to_reference (r - log r - 1); the old
+                     mean(log p_ref - log p) pushed the policy AWAY from its
+                     reference (fixed 2026-12-14, docs/10).
+                     tile_diffusion = text_diffusion on a Game Boy tile grid:
+                     [tileset] + 360 tiles, row+col embeddings, drawing limited
+                     to the tileset's pictures, pinned tiles (inpaint/scroll);
+                     same LLaDA loss; each round keeps tiles by confidence +
+                     annealed Gumbel noise (order_noise; pure confidence
+                     collapses a screen into one tile). evaluate adds
+                     infill_acc vs infill_baseline, block_validity, novelty,
+                     distinct_tiles vs distinct_tiles_real (docs/05).
+                     dit = mini DiT (arXiv 2212.09748, DiT-S/8) on the same
+                     screens as pixels: 8x8 patch = one tile, adaLN-Zero on
+                     noise level + tileset (CFG), known-pixel + mask input
+                     channels trained on random tile-aligned regions, cosine
+                     schedule, DDIM, EMA warmed up. grow_world fills a big
+                     canvas window by window, half a screen apart, each
+                     window knowing what is drawn. evaluate adds
+                     tile_pairs_seen / seam_pairs_seen / exact_tiles (docs/05).
+                     Family still planned: lejepa —
+                     docs/superpowers/specs/2026-12-14-loopformer-family-design.md
 compositions/        multi-model pipelines (each exposes train/sample or compare)
 web/                 read-layer: metrics.py (pivot) + sources.py (Local/MLflow/
                      Composite RunSource) + model_catalog.py — reader of the contract
@@ -323,8 +391,11 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
 - `make prints [SESSION=<folder>]` — designed matplotlib sheets of a session (`scripts/training_prints.py`), drawn automatically when a session ends and redrawable any time without training: `<session>/prints/00-session.png`, `<model>.png`, `book.pdf`. Chart titles are computed from the data; copy comes from `playground/lib/lessons.ts` (`EXTRA_LESSONS` + `WATCH` in the script for the rest). Every session also saves its terminal as `session.svg`; a rotation draw saves `terminal.svg`, `<combo>-steps.png` and `print.png` in its folder
 - `make mlflow` — the run archive as a Docker service (`infra/compose/docker-compose.yml`, needs colima running) at http://127.0.0.1:5001; `make mlflow-down`, `make mlflow-logs`. Data lives in `runs/mlflow/`. `make train` starts it, and real `train_loop.py` sessions log params, curves, weights and inference pictures to it over localhost (nano and calibration stay out, `--no-archive` opts out, setting `MN_MLFLOW_TRACKING_URI` logs to that tracker instead; if the service is down or dies mid-run the session carries on file-only). Training itself stays native: a Linux container can't reach Apple's GPU (CPU only: about 45 h vs 3.3 h). This is a deliberate exception to the workspace's no-local-containers rule, at the owner's request. `make mlflow-pull` copies the old cloud runs into the experiment `cloud history` (`scripts/mlflow_pull.py`: params, tags and curves, no checkpoints; read-only on the tracker, safe to rerun)
 - `make validate-s` — full S-tier check sweep (what CI runs)
+- `python main.py evaluate --model <name> --checkpoint <run>/artifacts` — rebuilds the config the run was trained with from `<run>/config.yaml` (tier, sizes), so M/L checkpoints evaluate on the data they were trained on; nano fallback when there is no config.yaml
 - `python main.py train --model <name> --fast_demo` — one nano training (run via `uv run python main.py …`)
-- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 50 models: what it demonstrates · train command · gate metric to verify)
+- `python main.py gameboy build --source <pret/pokered checkout>` — extract Pokémon Red screens into `data/gameboy/pokered/` (then `train --model tile_diffusion|dit --set tile_source=pokered`); `--source synthetic` rebuilds the synthetic world. A trained `dit` grows worlds through `infer({"world": {"rows": 72, "cols": 80}, "tileset": "overworld"})` (sizes in tiles)
+- `python main.py train --model <name> --set KEY=VALUE [--set …]` — set any field of the model's config (value read as YAML; unknown keys are an error), e.g. `--set text_file=data/spanish/cortazar.txt --set tokenizer_type=bpe --set bpe_vocab_size=1024`, or `--model grpo --set base_model=rayuela --set init_from=<run>/artifacts --set reward=judge`
+- **Testing / verification: `docs/TESTING.md`** — how to run one mini, all smoke tests, one mini's test, the Colab notebooks, and a per-model table (all 55 models: what it demonstrates · train command · gate metric to verify)
 - `python main.py sweep --check --fast_demo --models clip,gan --skip-compositions` — targeted gate
 - `python main.py serve` — FastAPI on :8000; playground at `/` (serves `playground/out`), API docs at `/docs`
 - `MN_MLFLOW_TRACKING_URI=<tracker> python main.py pull-champions [--models a,b]` — download every Production `mini-<model>` checkpoint to `runs/champions/`; `/infer/<model>` then serves them by default (needs the `cloud` extra + GCS read access)
@@ -422,7 +493,7 @@ Writes `runs/sweep/<ts>/report.{md,json}`; non-zero exit on any non-pass.
   scheduled sampling; ports NVlabs/conv-tt-lstm ConvLSTMCell), and `dcrnn`
   (builds_on gnn, rnn — diffusion-convolution GRU + inverse-sigmoid scheduled
   sampling for sensor-graph forecasting; ports liyaguang/DCRNN dcrnn_cell.py).
-  Registry is now 50 models. See `docs/TESTING.md`.
+  Registry was 50 models at that point (53 since loopformer + engram + rayuela). See `docs/TESTING.md`.
 - Composition added (composes `gan`): `gan_ada` — Adaptive Discriminator
   Augmentation (StyleGAN2-ADA, NeurIPS 2020; ports NVlabs/stylegan2-ada-pytorch).
   A non-leaking augmentation pipeline (`AdaptiveAugment`: x-flip + integer

@@ -617,20 +617,35 @@ class MNISTImageTextDataset(Dataset):
         return image, tokens, int(label)
 
 
+TEXT_HOLDOUT_FRAC = 0.1  # last 10% of every text file is the held-out split
+
+
+def _split_text(text: str, split: str) -> str:
+    """Contiguous split: train = first 90%, anything else = the last 10%.
+    Contiguous (not interleaved windows) so no test character is ever inside
+    a training window."""
+    cut = int(len(text) * (1 - TEXT_HOLDOUT_FRAC))
+    return text[:cut] if split == "train" else text[cut:]
+
+
 class TextFileDataset(Dataset):
     """Simple character-level text dataset from a single file."""
 
-    def __init__(self, file_path: str, seq_len: int = 128, fast_demo: bool = False):
+    def __init__(self, file_path: str, seq_len: int = 128, fast_demo: bool = False,
+                 split: str = "train"):
         with open(file_path, "r", encoding="utf-8") as f:
             text = f.read()
         if fast_demo:
             text = text[:4096]
         self.file_path = file_path
-        self.text = text
+        # vocabulary from the WHOLE file so both splits share token ids
         chars = sorted(set(text))
+        text = _split_text(text, split)
+        self.text = text
         self.stoi = {c: i for i, c in enumerate(chars)}
         self.itos = {i: c for c, i in self.stoi.items()}
         self.vocab_size = len(chars)
+        self.chars_per_token = 1.0
         data = torch.tensor([self.stoi[c] for c in text], dtype=torch.long)
         self._seq_len = seq_len
         self._data = data
@@ -653,7 +668,7 @@ class TextFileDataset(Dataset):
 
 
 class BPETextFileDataset(Dataset):
-    """Text dataset tokenized with BPE (byte-level pair encoding)."""
+    """Text dataset tokenized with BPE (byte pairs merged inside words)."""
 
     def __init__(
         self,
@@ -661,6 +676,7 @@ class BPETextFileDataset(Dataset):
         seq_len: int = 128,
         bpe_vocab_size: int = 512,
         fast_demo: bool = False,
+        split: str = "train",
     ):
         from mini_networks.models.transformer.tokenizer import BPETokenizer
 
@@ -669,13 +685,18 @@ class BPETextFileDataset(Dataset):
         if fast_demo:
             text = text[:8192]
         self.file_path = file_path
-        self.text = text
 
+        # merges are learned on the TRAIN part only (deterministic, so both
+        # splits get the same tokenizer); the held-out part is only encoded
         tok = BPETokenizer()
-        tok.train(text, vocab_size=bpe_vocab_size, min_frequency=2)
+        tok.train(_split_text(text, "train"), vocab_size=bpe_vocab_size, min_frequency=2)
         self._tokenizer = tok
 
+        text = _split_text(text, split)
+        self.text = text
         ids = tok.encode(text)
+        # what turns a loss per token into bits per character (eval_bpc)
+        self.chars_per_token = len(text) / max(1, len(ids))
         self._data = torch.tensor(ids, dtype=torch.long)
         self._seq_len = seq_len
 
@@ -814,8 +835,9 @@ def get_dataset(
                 seq_len=seq_len,
                 bpe_vocab_size=bpe_vocab_size,
                 fast_demo=fast_demo,
+                split=split,
             )
-        return TextFileDataset(file_path=file_path, seq_len=seq_len, fast_demo=fast_demo)
+        return TextFileDataset(file_path=file_path, seq_len=seq_len, fast_demo=fast_demo, split=split)
     elif name == "synthetic_audio_digits":
         return SyntheticAudioDigits(
             n_samples=kwargs.get("n_samples", 1000),

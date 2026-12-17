@@ -89,6 +89,9 @@ MECHANISMS: dict[str, Mechanism] = {
     "multi-token-prediction":    Mechanism("auxiliary head predicting token t+2 (MTP)", f"{SRC}/models/compressed_attention/model.py"),
     "ngram-lookup-memory":       Mechanism("learned n-gram rows behind a fixed hash, gated by the hidden state", f"{SRC}/models/engram/model.py"),
     "weight-tied-recurrence":    Mechanism("one block of shared weights run for many passes, with input injection", f"{SRC}/models/looped_transformer/model.py"),
+    "weight-shared-depth":       Mechanism("one small block applied many times; depth chosen at inference", f"{SRC}/models/loopformer/model.py"),
+    "shortcut-consistency":      Mechanism("short trajectories trained to land where the full one lands", f"{SRC}/models/loopformer/trainer.py"),
+    "ngram-lookup-memory":       Mechanism("hashed n-gram tables read through a context gate (Engram)", f"{SRC}/models/engram/model.py"),
     "delayed-generalization":    Mechanism("grokking: val accuracy jumps long after memorization", f"{SRC}/models/grokking/model.py"),
     "retrieval-augmentation":    Mechanism("retriever prepends evidence to the generator's context", f"{SRC}/models/rag/model.py"),
     "reward-model-ppo":          Mechanism("learned reward + PPO fine-tuning of an LM", f"{SRC}/models/rlhf/model.py"),
@@ -101,6 +104,8 @@ MECHANISMS: dict[str, Mechanism] = {
     "cycle-consistency":         Mechanism("unpaired translation via cycle loss + PatchGAN + image pool (CycleGAN)", f"{SRC}/models/cyclegan/model.py"),
     "shifted-window-attention":  Mechanism("windowed + cyclically-shifted local attention hierarchy (Swin)", f"{SRC}/models/swin/model.py"),
     "convolutional-recurrence":  Mechanism("LSTM gates as convolutions over a spatial state (ConvLSTM)", f"{SRC}/models/convlstm/model.py"),
+    "tileset-constrained-unmasking": Mechanism("masked diffusion over a 2-D tile grid, drawing only the tileset's pictures", f"{SRC}/models/tile_diffusion/model.py"),
+    "adaln-zero": Mechanism("condition every block through LayerNorm shift/scale/gate, zero-initialised so blocks start as identity", f"{SRC}/models/dit/model.py"),
     "graph-diffusion-recurrence": Mechanism("GRU gates as dual random-walk graph diffusion convolutions (DCRNN)", f"{SRC}/models/dcrnn/model.py"),
 }
 
@@ -167,6 +172,10 @@ MODEL_TAXONOMY: dict[str, ModelTaxon] = {
                                 "compressed-KV frontier LM"),
     "engram":                _d(("transformer",), ("ngram-lookup-memory",), "look up what never changes, compute the rest"),
     "looped_transformer":    _d(("transformer",), ("weight-tied-recurrence",), "the same weights, more passes"),
+    "loopformer":            _d(("transformer",), ("weight-shared-depth", "shortcut-consistency"),
+                                "mini LoopFormer: the same block looped, elastic depth"),
+    "engram":                _d(("transformer",), ("ngram-lookup-memory",), "mini Engram: an n-gram memory the context can veto"),
+    "rayuela":               _d(("loopformer", "engram", "compressed_attention"), (), "the one network: a looped block that re-reads memory and routes to experts"),
     "grokking":              _d(("transformer",), ("delayed-generalization",), "the phenomenon, not a new architecture"),
     "rag":                   _d(("transformer",), ("retrieval-augmentation",), "retrieve, then generate"),
     "rlhf":                  _d(("transformer", "reinforce"), ("reward-model-ppo",), "align an LM with learned reward"),
@@ -180,6 +189,8 @@ MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     "swin":                  _d(("vit", "transformer"), ("shifted-window-attention",), "global attention made local + hierarchical"),
     "convlstm":              _d(("rnn", "classifier"), ("convolutional-recurrence",), "recurrence over spatial maps for video prediction"),
     "dcrnn":                 _d(("gnn", "rnn"), ("graph-diffusion-recurrence",), "message passing fused into recurrence for graph forecasting"),
+    "tile_diffusion":        _d(("text_diffusion",), ("tileset-constrained-unmasking",), "Game Boy screens drawn tile by tile"),
+    "dit":                   _d(("diffusion", "vit"), ("adaln-zero",), "pixel diffusion whose patches are Game Boy tiles; grows worlds"),
 }
 
 # composition name -> models it composes (whole-model reuse, one level above molecules)

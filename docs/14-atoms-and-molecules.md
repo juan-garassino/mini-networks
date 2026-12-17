@@ -94,12 +94,22 @@ flowchart TD
     looped_transformer("looped_transformer")
     delta_attention("delta_attention")
     compressed_attention("compressed_attention")
+    loopformer("loopformer")
+    rayuela("rayuela")
     grokking("grokking")
     rag("rag")
     rlhf("rlhf")
     grpo("grpo")
     dpo("dpo")
     sam("sam")
+    wgan("wgan")
+    vqvae("vqvae")
+    cyclegan("cyclegan")
+    swin("swin")
+    convlstm("convlstm")
+    dcrnn("dcrnn")
+    tile_diffusion("tile_diffusion")
+    dit("dit")
     classifier --> resnet
     transformer --> vit
     classifier --> vit
@@ -135,6 +145,10 @@ flowchart TD
     mamba --> delta_attention
     transformer --> compressed_attention
     moe --> compressed_attention
+    transformer --> loopformer
+    loopformer --> rayuela
+    engram --> rayuela
+    compressed_attention --> rayuela
     transformer --> grokking
     transformer --> rag
     transformer --> rlhf
@@ -143,6 +157,18 @@ flowchart TD
     rlhf --> dpo
     segmentation --> sam
     transformer --> sam
+    gan --> wgan
+    vae --> vqvae
+    gan --> cyclegan
+    vit --> swin
+    transformer --> swin
+    rnn --> convlstm
+    classifier --> convlstm
+    gnn --> dcrnn
+    rnn --> dcrnn
+    text_diffusion --> tile_diffusion
+    diffusion --> dit
+    vit --> dit
 ```
 
 ## Worked examples: molecules in the wild

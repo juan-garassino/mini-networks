@@ -52,6 +52,9 @@ DESCRIPTIONS = {
     "compressed_attention":          "Compressed attention: CSA/HCA + hyper-connections + fine-grained MoE + t+2 head",
     "engram":                        "Engram: learned n-gram memory behind a hash, gated before attention",
     "looped_transformer":            "Looped transformer: one weight-tied block, many passes, a loss at each",
+    "engram":                        "Mini Engram: hashed n-gram lookup memory behind a context gate",
+    "rayuela":                       "Rayuela: looped block that re-reads an n-gram memory and routes to experts each pass",
+    "loopformer":                    "Mini LoopFormer: one block looped, time/step conditioning, elastic depth",
     "grokking":                      "Grokking study: delayed generalization on modular division (a/b mod 97)",
     "text_diffusion":                "LLaDA-mini: masked-diffusion char-LM, generation by iterative unmasking",
     "rpp_classifier":                "Residual Pathway Priors: conv + free pathways, equivariance as a soft prior",
@@ -86,6 +89,8 @@ DESCRIPTIONS = {
     "swin":                          "Swin Transformer: windowed + shifted-window attention hierarchy on MNIST",
     "convlstm":                      "ConvLSTM: spatio-temporal next-frame prediction on Moving-MNIST",
     "dcrnn":                         "DCRNN: graph diffusion convolution + GRU for sensor-graph time-series forecasting",
+    "tile_diffusion":                "Tile diffusion: Game Boy screens drawn tile by tile by masked diffusion (synthetic world, or Pokémon Red locally)",
+    "dit":                           "Mini DiT: Game Boy screens painted pixel by pixel, one patch per tile; grows connected worlds",
     "clip_guided_diffusion":         "CLIP + Diffusion — text-guided image generation",
     "transformer_clip_diffusion":    "Transformer + CLIP + Diffusion — LM steers generation",
     "gan_diffusion_comparison":      "GAN vs Diffusion — side-by-side educational comparison",
@@ -115,7 +120,7 @@ CATEGORY = {name: "Vision / Multimodal" for name in [
     "clip", "diffusion", "segmentation", "detection", "gan",
     "classifier", "resnet", "vit", "vae", "unet_ae", "simclr", "dino",
 ]}
-CATEGORY.update({name: "Language" for name in ["transformer", "moe", "mamba", "delta_attention", "compressed_attention", "engram", "looped_transformer", "grokking", "text_diffusion", "rnn", "lora", "rag", "rlhf", "grpo", "dpo"]})
+CATEGORY.update({name: "Language" for name in ["transformer", "moe", "mamba", "delta_attention", "compressed_attention", "engram", "looped_transformer", "loopformer", "rayuela", "grokking", "text_diffusion", "rnn", "lora", "rag", "rlhf", "grpo", "dpo"]})
 CATEGORY["rl_maze"] = "Reinforcement Learning"
 CATEGORY["reinforce"] = "Reinforcement Learning"
 CATEGORY["audio_classifier"] = "Audio"
@@ -136,6 +141,8 @@ CATEGORY["cyclegan"] = "Vision / Multimodal"
 CATEGORY["swin"] = "Vision / Multimodal"
 CATEGORY["convlstm"] = "Vision / Multimodal"
 CATEGORY["dcrnn"] = "Graphs"
+CATEGORY["tile_diffusion"] = "Vision / Multimodal"
+CATEGORY["dit"] = "Vision / Multimodal"
 CATEGORY["alphazero"] = "RL / Alignment"
 CATEGORY["vision_embed"] = "Vision / Multimodal"
 CATEGORY["text_seq2seq"] = "Language"

@@ -10,7 +10,7 @@ Commands run through `uv run` so the project environment is used (bare
 ```
 uv sync --dev
 ```
-2. List the 52 models and 23 compositions with their taxonomy.
+2. List the 56 models and 23 compositions with their taxonomy.
 ```
 uv run python main.py list
 ```
@@ -95,6 +95,8 @@ Audio:
 Tabular:
 - `tabular_classifier` MLP/linear/transformer classifier (Iris).
 - `tabular_diffusion` Diffusion model for tabular synthesis.
+- `tile_diffusion` Game Boy screens drawn tile by tile by masked diffusion.
+- `dit` Diffusion transformer painting Game Boy screens pixel by pixel, grown into worlds.
 
 Language:
 - `transformer` Character-level TransformerLM on Tiny Shakespeare.
@@ -104,6 +106,8 @@ Language:
 - `compressed_attention` Compressed attention + mHC + MTP (after DeepSeek V4).
 - `engram` Transformer with a hashed n-gram lookup memory ahead of attention (after DeepSeek's Engram).
 - `looped_transformer` One weight-tied block run for many passes, with early exit (after Ouro/LoopLM).
+- `loopformer` One block looped with time/step conditioning, so any depth works at inference (after LoopFormer).
+- `rayuela` The one network: LoopFormer's block re-reading Engram's memory and routing to experts each pass.
 - `text_diffusion` LLaDA-mini masked-diffusion char-LM.
 - `rnn` RNN / LSTM / GRU language model.
 - `text_seq2seq` Transformer encoder-decoder.

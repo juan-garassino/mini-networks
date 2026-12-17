@@ -112,9 +112,9 @@ def _run_model_inference_probe(model: str, trainer: Any, config: Any, dataloader
         output = trainer.infer(config, batch[0][:1])
     elif model in {"simclr", "dino", "vision_embed"}:
         output = trainer.infer(config, {"images": batch[0][:1]})
-    elif model in {"diffusion", "gan", "wgan", "pixelcnn", "tabular_diffusion"}:
+    elif model in {"diffusion", "gan", "wgan", "pixelcnn", "tabular_diffusion", "tile_diffusion", "dit"}:
         output = trainer.infer(config, {"n_samples": 1})
-    elif model in {"transformer", "moe", "mamba", "delta_attention", "compressed_attention", "engram", "looped_transformer", "text_diffusion", "rnn", "rlhf", "grpo", "dpo"}:
+    elif model in {"transformer", "moe", "mamba", "delta_attention", "compressed_attention", "engram", "looped_transformer", "loopformer", "rayuela", "text_diffusion", "rnn", "rlhf", "grpo", "dpo"}:
         output = trainer.infer(config, {"prompt": "To be", "max_new_tokens": 8})
     elif model == "rag":
         output = trainer.infer(config, {"query": "To be", "max_new_tokens": 8})
