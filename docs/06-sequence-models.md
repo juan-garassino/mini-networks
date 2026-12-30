@@ -120,6 +120,25 @@ training), `gate_open`, `depth_entropy` (1 = uniform mean) and, with H-Net,
 `chunk_ratio`. The arms against `transformer` and v1 on one budget:
 `scripts/loop_v2_arms.py`.
 
+First run (RunPod RTX 4090, 2026-12-30, `scripts/loop_v2_arms.py --steps 1000
+--epochs 10`: Cortázar, batch 128, AdamW 1e-3, 200 held-out batches, seed 42,
+one run per arm). Bits per character compare every row. The byte arm's loss is
+per byte, so read its bpc only.
+
+| arm | params | bpc | loss after pass 1 / 2 / 3 | seconds | what it shows |
+|---|---|---|---|---|---|
+| transformer | 580k | 1.849 | – | 124 | the yardstick |
+| v1 (2 shared x 4) | 348k | 1.871 | 1.49 / 1.34 / 1.30 (pass 4 1.297) | 216 | |
+| v2, both off | 612k | 1.786 | 1.264 / 1.239 / 1.238 | 300 | prelude + coda alone beat transformer at the same size |
+| v2, depth only | 613k | 1.799 | 1.264 / 1.249 / 1.247 | 622 | depth reads stay near the mean (entropy 0.93) and add nothing |
+| v2, cross-loop only | 645k | **1.757** | 1.280 / 1.227 / 1.218 | 508 | best: the gate opens to 0.51, each pass helps |
+| v2, both on | 646k | 1.765 | 1.287 / 1.230 / 1.223 | 709 | Inkling's recipe; within noise of cross-loop only |
+| v2 + H-Net (bytes) | 992k | 1.797 | – | 1272 | chunks of ~2.8 bytes (ratio 0.36 vs target 0.25); no vocabulary, behind char v2 |
+
+At this size, the message between passes is what pays. The depth reads alone
+do not, and add little next to the message. One seed per arm, so gaps under about
+0.01 bpc are not a result. Runs are kept in `runs/loop-v2/` (gitignored).
+
 ### Mini delta attention — `src/mini_networks/models/delta_attention/` (registry: `delta_attention`)
 
 A miniature of a frontier architecture (after the Kimi K3 technical report, arXiv 2607.24653) on the same
