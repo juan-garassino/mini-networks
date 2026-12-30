@@ -88,6 +88,38 @@ effective depth. A loss on every pass makes an early pass a real answer, and
 `eval_loss_loop_k` shows what each extra pass through the same weights adds. No
 learned exit gate and no prelude or coda stacks.
 
+### Mini looped transformer v2 — `src/mini_networks/models/looped_transformer_v2/` (registry: `looped_transformer_v2`)
+
+v1 rebuilt the way Inkling 2 Mini loops (Thinking Machines, 2026-11; public code
+`transformers/models/inkling2_loop`), plus H-Net's learned chunking (arXiv 2507.07955).
+Each idea has its own switch, so a run with one turned off shows what it adds.
+
+- **Prelude / loop / coda**: 1 layer runs once, 2 shared layers run 3 times, 1 layer
+  runs once. That is 8 layer calls, like v1. Inkling found looping the middle beat
+  looping the end on 27 of 28 evaluations.
+- **Depth-wise attention** (`depth_attn`, Inkling's attention residuals): a learned
+  query per sublayer reads a softmax mix of the earlier blocks' outputs at the same
+  position, instead of one running sum. The query starts at zero, which is the plain
+  mean. Kimi's AttnRes in `delta_attention` is the same idea with raw values; this
+  model uses Inkling's normed ones.
+- **Cross-loop attention** (`cross_loop`, Inkling's message): every pass after the
+  first restarts from the prelude's output. Each loop layer reads the previous pass
+  through four learned queries (Q, K, V, feed-forward), and each reading enters
+  through a gate `(1 - tanh(F z)) h + tanh(M z) m` with F = M = 0. At step 0 every
+  pass equals the first, and looping is grown into. With the switch off, passes carry
+  forward with v1's input injection.
+- **H-Net chunking** (`hnet`, off by default; pair it with `tokenizer_type=byte`): a
+  1-layer encoder reads bytes. A router starts a chunk where a byte looks unlike the one
+  before it, measured by the cosine of two projections. The loop runs on the chunks.
+  The chunk outputs are smoothed by their boundary probability, spread back over their
+  bytes, and decoded. A ratio loss keeps about 1 chunk start in 4. Compare it with char
+  runs by `eval_bpc` only.
+
+`evaluate` reports `eval_loss_loop_k` for every pass (and for `eval_extra_loops` past
+training), `gate_open`, `depth_entropy` (1 = uniform mean) and, with H-Net,
+`chunk_ratio`. The arms against `transformer` and v1 on one budget:
+`scripts/loop_v2_arms.py`.
+
 ### Mini delta attention — `src/mini_networks/models/delta_attention/` (registry: `delta_attention`)
 
 A miniature of a frontier architecture (after the Kimi K3 technical report, arXiv 2607.24653) on the same

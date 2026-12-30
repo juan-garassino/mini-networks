@@ -106,6 +106,7 @@ Language:
 - `compressed_attention` Compressed attention + mHC + MTP (after DeepSeek V4).
 - `engram` Transformer with a hashed n-gram lookup memory ahead of attention (after DeepSeek's Engram).
 - `looped_transformer` One weight-tied block run for many passes, with early exit (after Ouro/LoopLM).
+- `looped_transformer_v2` Inkling 2 Mini's loop: prelude/loop/coda, depth-wise attention, cross-loop attention through a shut gate; optional H-Net learned chunking on bytes.
 - `loopformer` One block looped with time/step conditioning, so any depth works at inference (after LoopFormer).
 - `rayuela` The one network: LoopFormer's block re-reading Engram's memory and routing to experts each pass.
 - `text_diffusion` LLaDA-mini masked-diffusion char-LM.

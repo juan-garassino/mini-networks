@@ -108,6 +108,7 @@ come from `core/taxonomy.py`.
 | mamba | NanoMamba state-space sequence model | `mamba` | eval_loss |
 | delta_attention | Delta-rule linear attention hybrid + AttnRes + LatentMoE (after Kimi K3) | `delta_attention` | eval_loss |
 | compressed_attention | CSA/HCA compressed attention + mHC + MTP (after DeepSeek V4) | `compressed_attention` | eval_loss |
+| looped_transformer_v2 | Inkling 2 Mini's loop (prelude/loop/coda, depth + cross-loop attention, shut message gate) + optional H-Net chunking | `looped_transformer_v2` | eval_loss (+ eval_loss_loop_k, gate_open, depth_entropy, chunk_ratio) |
 | loopformer | Mini LoopFormer: one block looped 8x, time/step conditioning, elastic depth | `loopformer` | eval_loss (+ eval_loss_m1/m2/m4/m8) |
 | engram | Mini Engram: hashed 2/3-gram lookup memory read through a context gate | `engram` | eval_loss (+ eval_loss_no_memory, gate_mean) |
 | rayuela | The one network: LoopFormer's block + n-gram memory re-read each pass + routed experts | `rayuela` | eval_loss (+ eval_loss_m*, eval_loss_no_memory, gate_mean, route_switch_rate) |
