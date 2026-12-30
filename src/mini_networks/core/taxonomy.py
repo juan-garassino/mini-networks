@@ -89,6 +89,8 @@ MECHANISMS: dict[str, Mechanism] = {
     "multi-token-prediction":    Mechanism("auxiliary head predicting token t+2 (MTP)", f"{SRC}/models/compressed_attention/model.py"),
     "ngram-lookup-memory":       Mechanism("learned n-gram rows behind a fixed hash, gated by the hidden state", f"{SRC}/models/engram/model.py"),
     "weight-tied-recurrence":    Mechanism("one block of shared weights run for many passes, with input injection", f"{SRC}/models/looped_transformer/model.py"),
+    "cross-loop-message":        Mechanism("every pass restarts from the prelude and reads the previous pass through a gate that starts shut", f"{SRC}/models/looped_transformer_v2/model.py"),
+    "dynamic-chunking":          Mechanism("a router marks where chunks start; the network runs on chunks, a decoder spreads them back", f"{SRC}/models/looped_transformer_v2/model.py"),
     "weight-shared-depth":       Mechanism("one small block applied many times; depth chosen at inference", f"{SRC}/models/loopformer/model.py"),
     "shortcut-consistency":      Mechanism("short trajectories trained to land where the full one lands", f"{SRC}/models/loopformer/trainer.py"),
     "ngram-lookup-memory":       Mechanism("hashed n-gram tables read through a context gate (Engram)", f"{SRC}/models/engram/model.py"),
@@ -123,7 +125,7 @@ def _d(builds_on: tuple[str, ...], introduces: tuple[str, ...] = (), note: str =
 # Trained and in the API, but not on the playground's maps yet: every design's layout is
 # drafted model by model, so a model joins /web/taxonomy once its castle, station and
 # diagram exist.
-NOT_ON_THE_MAPS = frozenset({"engram", "looped_transformer", "loopformer", "rayuela", "tile_diffusion", "dit"})
+NOT_ON_THE_MAPS = frozenset({"engram", "looped_transformer", "looped_transformer_v2", "loopformer", "rayuela", "tile_diffusion", "dit"})
 
 MODEL_TAXONOMY: dict[str, ModelTaxon] = {
     # -------------------------------------------------------- 16 elementary atoms
@@ -172,6 +174,7 @@ MODEL_TAXONOMY: dict[str, ModelTaxon] = {
                                 "compressed-KV frontier LM"),
     "engram":                _d(("transformer",), ("ngram-lookup-memory",), "look up what never changes, compute the rest"),
     "looped_transformer":    _d(("transformer",), ("weight-tied-recurrence",), "the same weights, more passes"),
+    "looped_transformer_v2": _d(("looped_transformer", "delta_attention"), ("cross-loop-message", "dynamic-chunking"), "Inkling's loop: each pass hears the last through a shut gate; H-Net learns the chunks"),
     "loopformer":            _d(("transformer",), ("weight-shared-depth", "shortcut-consistency"),
                                 "mini LoopFormer: the same block looped, elastic depth"),
     "engram":                _d(("transformer",), ("ngram-lookup-memory",), "mini Engram: an n-gram memory the context can veto"),

@@ -49,6 +49,7 @@ MODEL_OVERRIDES: dict[str, dict[str, dict[str, int | None]]] = {
     "compressed_attention": {"M": {"epochs": 15}},
     "engram": {"M": {"epochs": 15}},
     "looped_transformer": {"M": {"epochs": 15}},
+    "looped_transformer_v2": {"M": {"epochs": 15}},  # same budget as v1, so the two compare
     "loopformer": {"M": {"epochs": 15}},
     "rayuela": {"M": {"epochs": 15}},
     "text_diffusion": {"M": {"epochs": 15}},

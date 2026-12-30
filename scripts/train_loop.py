@@ -83,7 +83,7 @@ METRIC_WORDS = {
     "success_rate": "share of episodes it wins",
     "psnr": "image fidelity in decibels",
 }
-CHARACTER_MODELS = {"transformer", "moe", "mamba", "delta_attention", "compressed_attention", "rnn", "rag", "rlhf", "grpo", "dpo", "text_seq2seq", "engram", "looped_transformer"}
+CHARACTER_MODELS = {"transformer", "moe", "mamba", "delta_attention", "compressed_attention", "rnn", "rag", "rlhf", "grpo", "dpo", "text_seq2seq", "engram", "looped_transformer", "looped_transformer_v2"}
 TEXT_CARDS = CHARACTER_MODELS | {"text_diffusion", "grokking", "alphazero"}  # no picture: they fill the card with text
 
 
@@ -153,7 +153,7 @@ def estimate_seconds(rate: float | None, batches_per_epoch: int, epochs: int, ru
 # models whose output is a picture: they train first, and show how a sample improves round by round
 PICTURE_MODELS = ("unet_ae", "segmentation", "detection", "vae", "pixelcnn", "gan", "diffusion", "tile_diffusion", "dit", "sam", "nerf", "simclr", "vision_embed", "clip", "dino")
 # text models whose rounds are real passes: their writing is captured round by round too
-WRITING_MODELS = ("transformer", "moe", "mamba", "rnn", "text_diffusion", "engram", "looped_transformer", "loopformer", "rayuela", "compressed_attention", "delta_attention")
+WRITING_MODELS = ("transformer", "moe", "mamba", "rnn", "text_diffusion", "engram", "looped_transformer", "looped_transformer_v2", "loopformer", "rayuela", "compressed_attention", "delta_attention")
 # its masked-token loss is another unit than next-token loss, so the transformer can't be its yardstick
 NOT_NEXT_TOKEN = ("text_diffusion",)
 PICKED = (
