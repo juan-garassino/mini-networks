@@ -82,7 +82,7 @@ def test_evidence_endpoint(client, runs_dir):
     assert vae["run_count"] == listed.count("vae") >= 1
 
     assert rows["gan"]["champion"] is False and rows["gan"]["champion_version"] is None
-    assert rows["kimi"]["provisional"] is True
+    assert rows["delta_attention"]["provisional"] is True
     assert rows["classifier"]["provisional"] is False
     assert all(rows[n]["run_count"] == listed.count(n) for n in MODEL_NAMES)
 

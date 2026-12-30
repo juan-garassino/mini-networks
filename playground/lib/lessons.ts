@@ -214,13 +214,13 @@ export const LESSONS: Record<string, Lesson> = {
     why: "More capacity without more work for every character.",
     idea: "Expert routing: a small router picks the expert for each character, and an extra loss spreads the work so no expert sits idle. This mini version still runs every expert, for clarity.",
   },
-  kimi: {
-    what: "A miniature of a 2026 frontier language model, Kimi K3, shrunk to Shakespeare size.",
+  delta_attention: {
+    what: "A miniature of a 2026 frontier language-model design, shrunk to Shakespeare size.",
     why: "It shows how today's big models combine several tricks at once.",
     idea: "Mostly fast linear attention — a running memory that can overwrite old facts — with an occasional full-attention layer, and experts that work in a compressed space.",
   },
-  deepseek: {
-    what: "A miniature of the DeepSeek V4 language-model design.",
+  compressed_attention: {
+    what: "A miniature of a 2026 frontier language-model design that compresses what attention reads.",
     why: "On long texts, attention's memory grows huge; this design keeps it small.",
     idea: "Compressed attention: groups of characters are pooled into one memory entry, and the model reads only the most relevant entries. Experts and a \"predict two ahead\" side task come along too.",
   },

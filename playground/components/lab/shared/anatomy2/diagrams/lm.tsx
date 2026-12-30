@@ -1,6 +1,6 @@
 "use client";
 
-// Language-model family built on the transformer: moe / kimi / deepseek /
+// Language-model family built on the transformer: moe / delta_attention / compressed_attention /
 // grokking / text_diffusion. None of these has a LOCAL champion checkpoint,
 // so every drawing here is structure read from the code + real data + exact
 // maths; anything a trained network would decide (which expert, which
@@ -9,15 +9,15 @@
 //   moe            models/transformer/model.py MoEFFN (block_type "moe"): shared
 //                  path × learnable scale (0.3 init) + 4 experts, top-1 router,
 //                  balance loss = KL(mean routing ‖ uniform)
-//   kimi           models/kimi/model.py: [KDA, KDA, KDA, gated full] × 2 + a
+//   delta_attention           models/delta_attention/model.py: [delta, delta, delta, gated full] × 2 + a
 //                  final global layer; layer 1 dense FFN, the rest Stable
 //                  LatentMoE (2 shared + top-2 of 8 routed in a 64-d latent);
-//                  KDA retention α ∈ (e^−5, 1); AttnRes over block outputs
-//   deepseek       models/deepseek/model.py: 8 layers, every 4th HCA (1 entry
+//                  delta retention α ∈ (e^−5, 1); AttnRes over block outputs
+//   compressed_attention       models/compressed_attention/model.py: 8 layers, every 4th HCA (1 entry
 //                  / 16 tokens, dense) else CSA (1 entry / 4 tokens, top-8
 //                  sparse) + a 16-token sliding window + sink; mHC mixes a 2×
 //                  wide residual with a Sinkhorn (doubly-stochastic) matrix;
-//                  DeepSeekMoE 1 shared + top-2 of 8, block 1 hash-routed
+//                  fine-grained MoE 1 shared + top-2 of 8, block 1 hash-routed
 //   grokking       models/grokking + core/data/registry.py: a / b mod 97 as
 //                  [a, ÷, b, =]; 2-layer causal transformer; the real 50/50
 //                  split (seed 5) — the grokking CURVE is a labelled sketch
@@ -33,7 +33,7 @@ import { heatIndex, type Theme } from "../themes";
 
 export const LM_VIEW = { w: 560, h: 316 };
 export const LM_CARD_VIEW = { w: 190, h: 104 };
-export type LMName = "moe" | "kimi" | "deepseek" | "grokking" | "text_diffusion";
+export type LMName = "moe" | "delta_attention" | "compressed_attention" | "grokking" | "text_diffusion";
 
 const LINE = "Speak, speak.";
 const show = (ch: string) => (ch === " " ? "·" : ch === "\n" ? "↵" : ch);
@@ -43,22 +43,22 @@ const div97 = (a: number, b: number) => (a * modpow(b, GROK_P - 2, GROK_P)) % GR
 interface Chip { attn: string; ffn: string; hot?: boolean }
 const CHIPS: Record<LMName, Chip[]> = {
   moe: Array.from({ length: 4 }, () => ({ attn: "attn", ffn: "moe", hot: true })),
-  kimi: [...Array.from({ length: 8 }, (_, i) => ({ attn: i % 4 < 3 ? "KDA" : "full", ffn: i === 0 ? "ffn" : "lat", hot: i % 4 === 3 })), { attn: "glob", ffn: "lat", hot: true }],
-  deepseek: Array.from({ length: 8 }, (_, i) => ({ attn: (i + 1) % 4 === 0 ? "HCA" : "CSA", ffn: i === 0 ? "hash" : "moe", hot: (i + 1) % 4 === 0 })),
+  delta_attention: [...Array.from({ length: 8 }, (_, i) => ({ attn: i % 4 < 3 ? "delta" : "full", ffn: i === 0 ? "ffn" : "lat", hot: i % 4 === 3 })), { attn: "glob", ffn: "lat", hot: true }],
+  compressed_attention: Array.from({ length: 8 }, (_, i) => ({ attn: (i + 1) % 4 === 0 ? "HCA" : "CSA", ffn: i === 0 ? "hash" : "moe", hot: (i + 1) % 4 === 0 })),
   grokking: Array.from({ length: 2 }, () => ({ attn: "attn", ffn: "ffn" })),
   text_diffusion: Array.from({ length: 4 }, () => ({ attn: "bi", ffn: "ffn", hot: true })),
 };
 const ARCH: Record<LMName, string> = {
   moe: "4 blocks: causal attention + a mixture-of-experts FFN (4 experts, top-1, shared path)",
-  kimi: "9 layers: [KDA ×3, gated full] ×2 + global; layer 1 dense, then LatentMoE",
-  deepseek: "8 layers: CSA ×3 then HCA, twice; mHC residuals; DeepSeekMoE",
+  delta_attention: "9 layers: [delta ×3, gated full] ×2 + global; layer 1 dense, then LatentMoE",
+  compressed_attention: "8 layers: CSA ×3 then HCA, twice; mHC residuals; fine-grained MoE",
   grokking: "2 causal layers, width 128, 4 heads; the answer is read from '='",
   text_diffusion: "4 bidirectional layers (the transformer minus its causal mask)",
 };
 const INSET: Record<LMName, string> = {
   moe: "the router sends each character to one expert",
-  kimi: "KDA forgets at a learned rate; every 4th layer sees everything",
-  deepseek: "compress the past: 4 chars → 1 entry (CSA), 16 → 1 (HCA)",
+  delta_attention: "delta forgets at a learned rate; every 4th layer sees everything",
+  compressed_attention: "compress the past: 4 chars → 1 entry (CSA), 16 → 1 (HCA)",
   grokking: "the whole task fits on one page: every a ÷ b mod 97",
   text_diffusion: "hide characters, predict them all at once, reveal a few",
 };
@@ -155,8 +155,8 @@ function MoeInset({ theme: T, x, y }: { theme: Theme; x: number; y: number }) {
   );
 }
 
-/* ————— kimi ————— */
-function KimiInset({ theme: T, x, y }: { theme: Theme; x: number; y: number }) {
+/* ————— delta_attention ————— */
+function DeltaInset({ theme: T, x, y }: { theme: Theme; x: number; y: number }) {
   const alphas = [{ l: "α=e^-5", a: Math.exp(-5) }, { l: "α=e^-1", a: Math.exp(-1) }, { l: "α=e^-.25", a: Math.exp(-0.25) }, { l: "α=.95", a: 0.95 }];
   const cells: ReactNode[] = [];
   alphas.forEach((r, k) => {
@@ -173,7 +173,7 @@ function KimiInset({ theme: T, x, y }: { theme: Theme; x: number; y: number }) {
       <PText x={x} y={y + 10 + 4 * 14 + 8} text="full attn" fill={T.wireHot} />
       {cells}
       {Array.from({ length: 13 }, (_, d) => (d % 3 === 0 ? <PText key={d} x={x + 59 + d * 11} y={y + 100} text={`_{${d}}`} fill={T.textDim} anchor="middle" /> : null))}
-      <PText x={x + 54} y={y + 114} text="steps back: KDA retention αᵏ (exact)" fill={T.textDim} />
+      <PText x={x + 54} y={y + 114} text="steps back: delta retention αᵏ (exact)" fill={T.textDim} />
       {/* latent MoE */}
       <PText x={x + 230} y={y - 4} text="Stable LatentMoE (layers 2-9)" fill={T.textDim} />
       <Bars x={x + 230} y={y + 12} bars={4} h={40} theme={T} bw={3} gap={2} />
@@ -195,7 +195,7 @@ function KimiInset({ theme: T, x, y }: { theme: Theme; x: number; y: number }) {
   );
 }
 
-/* ————— deepseek ————— */
+/* ————— compressed_attention ————— */
 function sinkhorn(m: number[][], it: number) {
   let a = m.map((r) => [...r]);
   for (let k = 0; k < it; k++) {
@@ -205,7 +205,7 @@ function sinkhorn(m: number[][], it: number) {
   }
   return a;
 }
-function DeepseekInset({ theme: T, x, y }: { theme: Theme; x: number; y: number }) {
+function CompressedInset({ theme: T, x, y }: { theme: Theme; x: number; y: number }) {
   const txt = SHAKESPEARE_64;
   const q = txt.length - 1;
   const pick = useMemo(() => { const r = rng(9); const s = new Set<number>(); while (s.size < 8) s.add(Math.floor(r() * 15)); return s; }, []);
@@ -373,7 +373,7 @@ function TDInset({ theme: T, x, y }: { theme: Theme; x: number; y: number }) {
 }
 
 const INSETS: Record<LMName, (p: { theme: Theme; x: number; y: number }) => ReactNode> = {
-  moe: MoeInset, kimi: KimiInset, deepseek: DeepseekInset, grokking: GrokInset, text_diffusion: TDInset,
+  moe: MoeInset, delta_attention: DeltaInset, compressed_attention: CompressedInset, grokking: GrokInset, text_diffusion: TDInset,
 };
 
 export function LMDiagram({ theme, name }: { theme: Theme; name: LMName }) {
@@ -393,8 +393,8 @@ export function LMDiagram({ theme, name }: { theme: Theme; name: LMName }) {
 
 /* ————— cards: the inset's one key view ————— */
 const CARD_CHIPS: Record<LMName, string> = {
-  moe: "4 × (attention + experts)", kimi: "KDA ×3, full; twice; + global",
-  deepseek: "CSA ×3, HCA; twice", grokking: "2 causal layers", text_diffusion: "4 bidirectional layers",
+  moe: "4 × (attention + experts)", delta_attention: "delta ×3, full; twice; + global",
+  compressed_attention: "CSA ×3, HCA; twice", grokking: "2 causal layers", text_diffusion: "4 bidirectional layers",
 };
 export function LMCard({ theme, name }: { theme: Theme; name: LMName }) {
   const T = theme;
@@ -412,8 +412,8 @@ export function LMCard({ theme, name }: { theme: Theme; name: LMName }) {
       <g transform="translate(0 0)">
         {name === "grokking" && <GrokCard theme={T} />}
         {name === "text_diffusion" && <TDCard theme={T} />}
-        {name === "deepseek" && <DSCard theme={T} />}
-        {name === "kimi" && <KimiCard theme={T} />}
+        {name === "compressed_attention" && <CompressedCard theme={T} />}
+        {name === "delta_attention" && <DeltaCard theme={T} />}
         {name === "moe" && <MoeCard theme={T} />}
       </g>
     </g>
@@ -462,7 +462,7 @@ function TDCard({ theme: T }: { theme: Theme }) {
     </g>
   );
 }
-function DSCard({ theme: T }: { theme: Theme }) {
+function CompressedCard({ theme: T }: { theme: Theme }) {
   const txt = SHAKESPEARE_64.slice(0, 32);
   return (
     <g>
@@ -473,7 +473,7 @@ function DSCard({ theme: T }: { theme: Theme }) {
     </g>
   );
 }
-function KimiCard({ theme: T }: { theme: Theme }) {
+function DeltaCard({ theme: T }: { theme: Theme }) {
   const al = [Math.exp(-5), Math.exp(-1), Math.exp(-0.25), 0.95];
   return (
     <g>
@@ -481,7 +481,7 @@ function KimiCard({ theme: T }: { theme: Theme }) {
         <rect key={`${k}${d}`} x={60 + d * 9} y={32 + k * 11} width={8} height={9} fill={T.heat[heatIndex(Math.pow(a, d))]} />
       )))}
       {Array.from({ length: 13 }, (_, d) => <rect key={d} x={60 + d * 9} y={80} width={8} height={9} fill={T.heat[6]} />)}
-      <PText x={4} y={34} text="KDA" fill={T.text} />
+      <PText x={4} y={34} text="delta" fill={T.text} />
       <PText x={4} y={44} text="forgets" fill={T.textDim} />
       <PText x={4} y={81} text="full attn" fill={T.wireHot} />
       <PText x={60} y={93} text="steps back →" fill={T.textDim} />

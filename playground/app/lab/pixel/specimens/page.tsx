@@ -65,7 +65,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const STATES: EvidenceState[] = ["champion", "trained", "provisional", "untrained"];
-const MARKER_DEMO: Record<EvidenceState, string> = { champion: "resnet", trained: "vit", provisional: "kimi", untrained: "sam" };
+const MARKER_DEMO: Record<EvidenceState, string> = { champion: "resnet", trained: "vit", provisional: "delta_attention", untrained: "sam" };
 
 export default function PixelSpecimens() {
   const [view, setView] = useState<{ still: boolean; part: string | null } | null>(null);

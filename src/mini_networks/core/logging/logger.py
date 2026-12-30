@@ -35,7 +35,7 @@ class Logger:
     as a context manager: an exception marks the MLflow run FAILED.
     """
 
-    def __init__(self, output_dir: str, run_name: str | None = None):
+    def __init__(self, output_dir: str, run_name: str | None = None, mirror: bool = True):
         ts = run_name or datetime.utcnow().strftime("%Y%m%d-%H%M%S")
         base_dir = Path(output_dir)
         self.run_dir = base_dir if run_name and base_dir.name == run_name else base_dir / ts
@@ -49,7 +49,7 @@ class Logger:
         self._closed = False
         self._mlflow = (
             MLflowSink(run_name=self.run_dir.name, run_dir=self.run_dir, artifacts_dir=self.artifacts_dir)
-            if is_mlflow_enabled()
+            if mirror and is_mlflow_enabled()
             else None
         )
         if self._mlflow is not None:
@@ -77,6 +77,11 @@ class Logger:
         """Log every ``key: value`` in ``metrics`` at the same ``step``."""
         for key, value in metrics.items():
             self.log_metric(step, key, value)
+
+    def set_tags(self, tags: dict) -> None:
+        """Label the MLflow run. No-op when MLflow is disabled."""
+        if self._mlflow is not None:
+            self._mlflow.set_tags(tags)
 
     def artifact_path(self, name: str) -> Path:
         """Path for an artifact file named ``name`` under ``run_dir/artifacts/`` (not created)."""

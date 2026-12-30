@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+from mini_networks.core.blocks.attention import EncoderLayer
 
 
 class AudioCNN(nn.Module):
@@ -108,7 +109,7 @@ class AudioTransformer(nn.Module):
     def __init__(self, input_dim: int, d_model: int = 64, n_heads: int = 4, n_layers: int = 2, n_classes: int = 10):
         super().__init__()
         self.proj = nn.Linear(input_dim, d_model)
-        encoder_layer = nn.TransformerEncoderLayer(
+        encoder_layer = EncoderLayer(
             d_model=d_model,
             nhead=n_heads,
             dim_feedforward=d_model * 4,

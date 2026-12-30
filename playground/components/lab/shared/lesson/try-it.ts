@@ -13,7 +13,7 @@
 //    checkpoint no longer loads (verified 2026-09-28: 400 "Failed to load").
 //  - pixelcnn: 784 sequential passes of an 8-layer net — minutes on this machine.
 //  - rlhf / rag: champions ship without tokenizer / retrieval index → empty text / error.
-//  - models without a champion (grokking, alphazero, gnn, nerf, kimi, …):
+//  - models without a champion (grokking, alphazero, gnn, nerf, delta_attention, …):
 //    /infer would serve an untrained model (400 "Model not loaded").
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ModelEvidence } from "@/lib/types";

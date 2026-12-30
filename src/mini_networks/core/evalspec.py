@@ -91,8 +91,25 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # mirror moe/mamba (sparse/hybrid capacity trades early CE for scaling
     # properties the M budget can't show). PROVISIONAL until the first
     # M cloud sweep sets honest bands.
-    "kimi":                  _loss(2.8, 2.2, provisional=True),
-    "deepseek":              _loss(2.8, 2.2, provisional=True),
+    "delta_attention":       _loss(2.8, 2.2, provisional=True),
+    "compressed_attention":  _loss(2.8, 2.2, provisional=True),
+    # Same corpus and chassis as `transformer`, so its bars until a real run says
+    # otherwise. PROVISIONAL: set from the first trained runs.
+    "engram":                _loss(2.6, 2.0, provisional=True),
+    "looped_transformer":    _loss(2.6, 2.0, provisional=True),
+    # PROVISIONAL twin of moe/mamba: full-depth eval_loss on HELD-OUT text
+    # (the last 10% — the split fix landed with this model). The paper's own
+    # result is that a loop beats its parameter-matched stack only from ~4
+    # passes and never the compute-matched one, so the bar is not tighter
+    # than the dense LMs'. Set from the first M sweep.
+    "loopformer":            _loss(2.8, 2.2),
+    # PROVISIONAL twin of transformer: same backbone and corpus plus the
+    # n-gram memory, so it should not need a looser bar. Set from the first M
+    # sweep (cloud paused).
+    "engram":                _loss(2.8, 2.2),
+    # PROVISIONAL twin of loopformer: same objective and corpus, a richer
+    # block. Set from the first M sweep (cloud paused).
+    "rayuela":               _loss(2.8, 2.2),
     # PROVISIONAL: the val-accuracy jump may or may not land inside the M step
     # budget (20k steps); at L (100k) the paper's setup reaches ~1.0. Finalize
     # from the first M sweep. Train loss drops fast, so the S trend check holds.
@@ -100,6 +117,22 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # PROVISIONAL: masked CE at t=0.5 over half the positions — its own unit,
     # NOT comparable to autoregressive eval_loss. Set from the first M sweep.
     "text_diffusion":        _loss(3.2, 2.6, provisional=True),
+    # Set on the default synthetic world (the gate never sees Pokémon Red):
+    # masked CE at t=0.5 over tile pictures, its own unit. One M run on an
+    # RTX 4000 Ada (2026-12-14, 15 epochs): eval_loss 0.014, infill_acc
+    # 0.995 vs infill_baseline 0.678, block_validity 0.997, novelty 0.45.
+    # The bars leave ~7x / ~3.5x headroom over that single run; an untrained
+    # model scores ~2.4 (S tier). Not yet confirmed by a cloud M sweep.
+    "tile_diffusion":        _loss(0.1, 0.05),
+    # Set on the synthetic world (the gate never sees Pokémon Red): held-out
+    # masked epsilon MSE (pixels to draw only; seeded masks, levels, noise).
+    # Untrained 1.00 (S tier). M runs on an RTX 4090 (2026-12-15, 15 epochs,
+    # ~765 steps): 0.022 on the plain cosine schedule (0.65 before the EMA
+    # warmup: the average was still mostly the untrained init); 0.0089 with
+    # the default noise_shift=4 (a different noise mix, so its own unit).
+    # Bars leave ~5.5x / ~2.8x headroom over the shifted run. Not yet
+    # confirmed by a cloud M sweep.
+    "dit":                   _loss(0.05, 0.025),
     # PROVISIONAL: mirrors the mobilenet/convnext band — the dual-pathway sum
     # should not cost accuracy on clean MNIST. Finalize from the first M sweep.
     "rpp_classifier":        _acc(0.80, 0.93, provisional=True),

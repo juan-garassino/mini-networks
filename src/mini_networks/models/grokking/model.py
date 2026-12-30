@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+from mini_networks.core.blocks.attention import EncoderLayer
 
 
 class GrokkingTransformer(nn.Module):
@@ -48,7 +49,7 @@ class GrokkingTransformer(nn.Module):
         vocab = p + 2  # residues + op + "="
         self.token_embed = nn.Embedding(vocab, d_model)
         self.pos_embed = nn.Embedding(self.SEQ_LEN, d_model)
-        layer = nn.TransformerEncoderLayer(
+        layer = EncoderLayer(
             d_model, n_heads, dim_feedforward=4 * d_model,
             dropout=dropout, batch_first=True, activation="gelu",
         )

@@ -47,13 +47,61 @@ against a frozen reference model prevents reward hacking.
   reference policy, then loops: sample prompts from the corpus → generate
   rollouts → score each with the heuristic `shakespearean_score` reward
   (`model.py`) → PPO update. Per rollout, the token-level KL penalty is
-  literally `kl = (log_probs_ref - log_probs_cur).mean()`, and the policy
+  `kl_to_reference`: `r - log r - 1` with `r = p_ref / p_policy` on the
+  sampled tokens (never negative, zero and flat where the two models agree).
+  Until 2026-12-14 it was `(log_probs_ref - log_probs_cur).mean()`, whose
+  gradient only raises the probability of the policy's own samples, so it
+  pushed the policy away from the reference; `tests/test_grpo.py::TestAnchor`
+  pins the difference. The policy
   loss uses ratio clipping against the frozen reference:
   `ratio = exp(log_probs_cur - log_probs_ref.detach())`, then
   `-min(ratio * advantage, clamp(ratio, 1-clip, 1+clip) * advantage)`.
   Total loss is `policy_loss + kl_coef * kl`. The episode's scalar reward is
   broadcast to every token — a simplification of full token-level credit
   assignment that keeps the PPO mechanics intact.
+
+### GRPO (`src/mini_networks/models/grpo/`)
+
+PPO needs a learned value network to turn rewards into advantages. GRPO
+(DeepSeekMath, arXiv 2402.03300) deletes it: sample a **group** of G responses
+for the same prompt and score each against its siblings,
+`A_i = (r_i - mean) / (std + eps)`.
+
+- One iteration: G responses for each of P prompts, sampled in one batch →
+  group-normalised advantages → `ppo_epochs` steps of
+  `-min(rho A, clip(rho) A) + kl_coef * KL(policy || reference)` with
+  `rho = pi / pi_old` on the **response tokens only** (the prompt was given,
+  not chosen) and `pi_old` the policy that sampled the group. Dropout is off
+  during the update so `rho` starts at exactly 1.
+- **Default**: rlhf's pipeline (pretrain the built-in small LM, heuristic
+  reward) — the PPO-versus-GRPO comparison on identical data.
+- **Tune any trained LM in the zoo**: `base_model` (registry name) +
+  `init_from` (its artifacts folder). The update only needs
+  `forward(tokens) -> (logits, aux)` and `generate()`, so transformer,
+  loopformer, engram and rayuela all work. Data, tokenizer and evaluation are
+  the base model's own (a tuned Rayuela still reports its `eval_loss_m<M>`
+  curve); its config is stored inside the tuned run's `config.yaml`
+  (`base_fields`), so the checkpoint reloads after the original run is gone.
+- **`reward="judge"`**: no rule and no human. A small classifier (`Judge`) is
+  trained to tell real continuations of a prompt from the reference model's
+  own; the reward is its probability of "real". A policy can learn a judge's
+  blind spots instead of writing better text, so a second judge, trained on
+  other examples and never used as a reward, scores the same samples. The run
+  logs `reward_before/after` and `check_before/after` on held-back prompts,
+  plus both judges' held-out accuracy: reward up with the check flat means
+  the policy fooled its judge.
+- **The check only works if the judges can judge.** On Cortázar (subword
+  Rayuela, 2026-12-14) a judge at 0.47 held-out accuracy, a coin flip, had
+  picked up one faint cue: real windows carry slightly more capital letters
+  than the model's (2.4% of letters against 2.2%). Upper-casing a text raised
+  its score from 0.52 to 0.76. GRPO found that in about 50 iterations: reward
+  0.47 → 1.00, 84% of the letters capitals, held-out 1.95 → 2.58 bits per
+  character. The check judge, trained the same way, shared the cue and rose
+  too (0.46 → 0.73). A run now warns before tuning when its judge is under
+  0.6 (`WEAK_JUDGE`). A strong anchor (`kl_coef=1`) kept the text intact and
+  barely moved the reward.
+- Not here yet: real human preferences. `RewardModel.bradley_terry_loss` in
+  `models/rlhf` is where pick-one-of-two feedback would enter.
 
 ## Composition: RL + RLHF in one task domain
 
@@ -75,6 +123,11 @@ learned to navigate.
 uv run python main.py train --model rl_maze --fast_demo
 uv run python main.py train --model reinforce --fast_demo
 uv run python main.py train --model rlhf --fast_demo
+uv run python main.py train --model grpo --fast_demo
+# tune a trained Rayuela with a learned judge as the reward
+uv run python main.py train --model grpo --training_tier L --no-resume \
+  --set base_model=rayuela --set init_from=runs/rayuela/<run>/artifacts \
+  --set reward=judge --set n_ppo_iters=200 --set prompts_per_iter=8 --set group_size=8
 ```
 
 ## Latest results

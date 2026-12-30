@@ -68,6 +68,7 @@ from mini_networks.core.config import BaseConfig
 from mini_networks.core.logging.logger import Logger
 from mini_networks.models.rl_maze.agents import DQNAgent
 from mini_networks.models.rl_maze.env import MazeEnv
+from mini_networks.models.rlhf.trainer import kl_to_reference
 from mini_networks.models.transformer.model import TransformerLM
 
 import logging
@@ -447,7 +448,7 @@ class RLHFMazeComposition:
 
                     # Sample-based KL(ref || cur) estimate on the generated
                     # tokens; keeps the policy near what pretraining learned.
-                    kl = (ref_lp - cur_lp).mean()
+                    kl = kl_to_reference(cur_lp, ref_lp)
                     r_t = torch.tensor(rb["reward"], dtype=torch.float32, device=config.device)
                     advantage = r_t - 0.5  # centre
 

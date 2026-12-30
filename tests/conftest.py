@@ -9,9 +9,23 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 
 import pytest
 import yaml
+
+
+@pytest.fixture(autouse=True)
+def _never_the_real_archive():
+    """scripts/train_loop.py::open_archive writes os.environ directly, and a run that reads the
+    tracker settings would log to the live MLflow service. Every test starts clean and puts back
+    what it found."""
+    saved = dict(os.environ)
+    for key in ("MN_MLFLOW_TRACKING_URI", "MN_MLFLOW_ARTIFACT_ROOT", "MLFLOW_TRACKING_URI"):
+        os.environ.pop(key, None)
+    yield
+    os.environ.clear()
+    os.environ.update(saved)
 
 
 @contextlib.contextmanager

@@ -1,4 +1,4 @@
-"""Tests for mini DeepSeek V4: compressor, CSA/HCA, mHC, MoE, DeepseekLM, trainer."""
+"""Tests for mini compressed attention: compressor, CSA/HCA, mHC, MoE, CompressedAttentionLM, trainer."""
 import os
 import tempfile
 
@@ -6,16 +6,16 @@ import torch
 import torch.nn.functional as F
 
 from mini_networks.core.logging.logger import Logger
-from mini_networks.models.deepseek.config import DeepseekConfig
-from mini_networks.models.deepseek.model import (
+from mini_networks.models.compressed_attention.config import CompressedAttentionConfig
+from mini_networks.models.compressed_attention.model import (
     CompressedAttention,
-    DeepseekLM,
-    DeepSeekMoEFFN,
+    CompressedAttentionLM,
+    FineGrainedMoEFFN,
     MHCMixer,
     TokenCompressor,
     sinkhorn,
 )
-from mini_networks.models.deepseek.trainer import DeepseekTrainer, make_deepseek_dataloader
+from mini_networks.models.compressed_attention.trainer import CompressedAttentionTrainer, make_compressed_attention_dataloader
 
 DATA_ROOT = os.environ.get("MINI_TEST_DATA_ROOT", "/tmp/mini_networks_test_data")
 
@@ -96,9 +96,9 @@ class TestCompressedAttention:
         assert torch.isfinite(out).all()
 
 
-class TestDeepSeekMoEFFN:
+class TestFineGrainedMoEFFN:
     def test_routed_shape_and_seq_balance_aux(self):
-        moe = DeepSeekMoEFFN(d_model=32, d_ff=64, num_experts=4, top_k=2)
+        moe = FineGrainedMoEFFN(d_model=32, d_ff=64, num_experts=4, top_k=2)
         moe.train()
         y, aux = moe(torch.randn(2, 8, 32))
         assert y.shape == (2, 8, 32)
@@ -108,23 +108,23 @@ class TestDeepSeekMoEFFN:
         assert aux_eval.item() == 0.0
 
     def test_hash_route(self):
-        moe = DeepSeekMoEFFN(d_model=32, d_ff=64, num_experts=4, top_k=2, hash_route=True)
+        moe = FineGrainedMoEFFN(d_model=32, d_ff=64, num_experts=4, top_k=2, hash_route=True)
         tokens = torch.randint(0, 64, (2, 8))
         y, aux = moe(torch.randn(2, 8, 32), token_ids=tokens)
         assert y.shape == (2, 8, 32)
         assert aux.item() == 0.0  # hash routing has no balance losses
 
 
-class TestDeepseekLM:
+class TestCompressedAttentionLM:
     def _model(self, **kwargs):
         defaults = dict(
             vocab_size=64, d_model=32, n_heads=2, n_layers=2, d_ff=64,
             seq_len=16, dropout=0.0, csa_m=4, csa_top_k=2, hca_m=8,
             hca_every=2, kv_dim=16, n_win=4, rope_dims=8, n_hc=2,
-            ds_num_experts=4, ds_top_k=2,
+            fine_num_experts=4, fine_top_k=2,
         )
         defaults.update(kwargs)
-        return DeepseekLM(**defaults)
+        return CompressedAttentionLM(**defaults)
 
     def test_forward_shape(self):
         model = self._model()
@@ -176,33 +176,33 @@ class TestDeepseekLM:
         assert sum(1 for p in model.parameters() if p.grad is not None) > 0
 
 
-class TestDeepseekTrainer:
+class TestCompressedAttentionTrainer:
     def _config(self, **kwargs):
         defaults = dict(
             vocab_size=128, d_model=32, n_heads=2, n_layers=2, d_ff=64,
             seq_len=16, csa_m=4, csa_top_k=2, hca_m=8, hca_every=2,
-            kv_dim=16, n_win=4, rope_dims=8, ds_num_experts=4,
+            kv_dim=16, n_win=4, rope_dims=8, fine_num_experts=4,
             fast_demo=True, data_root=DATA_ROOT, epochs=1,
         )
         defaults.update(kwargs)
-        return DeepseekConfig(**defaults)
+        return CompressedAttentionConfig(**defaults)
 
     def test_train_smoke(self):
         config = self._config()
-        trainer = DeepseekTrainer()
+        trainer = CompressedAttentionTrainer()
         with tempfile.TemporaryDirectory() as tmpdir:
-            logger = Logger(output_dir=tmpdir, run_name="test_deepseek")
-            dl = make_deepseek_dataloader(config, split="train")
+            logger = Logger(output_dir=tmpdir, run_name="test_compressed_attention")
+            dl = make_compressed_attention_dataloader(config, split="train")
             trainer.train(config, dl, logger)
             assert len(logger.read_metrics()) > 0
             assert logger.artifact_path("model.pt").exists()
 
     def test_evaluate_and_infer(self):
         config = self._config()
-        trainer = DeepseekTrainer()
+        trainer = CompressedAttentionTrainer()
         with tempfile.TemporaryDirectory() as tmpdir:
-            logger = Logger(output_dir=tmpdir, run_name="test_deepseek")
-            dl = make_deepseek_dataloader(config, split="train")
+            logger = Logger(output_dir=tmpdir, run_name="test_compressed_attention")
+            dl = make_compressed_attention_dataloader(config, split="train")
             trainer.train(config, dl, logger)
             result = trainer.evaluate(config, dl, logger)
             assert "eval_loss" in result
@@ -211,11 +211,11 @@ class TestDeepseekTrainer:
 
     def test_checkpoint_roundtrip(self):
         config = self._config()
-        trainer = DeepseekTrainer()
+        trainer = CompressedAttentionTrainer()
         with tempfile.TemporaryDirectory() as tmpdir:
-            logger = Logger(output_dir=tmpdir, run_name="test_deepseek")
-            dl = make_deepseek_dataloader(config, split="train")
+            logger = Logger(output_dir=tmpdir, run_name="test_compressed_attention")
+            dl = make_compressed_attention_dataloader(config, split="train")
             trainer.train(config, dl, logger)
-            fresh = DeepseekTrainer()
+            fresh = CompressedAttentionTrainer()
             fresh.load_checkpoint(config, logger.artifact_path("model.pt").parent)
             assert fresh.model is not None

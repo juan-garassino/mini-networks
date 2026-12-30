@@ -1,21 +1,21 @@
-"""Kimi trainer — TransformerTrainer with a KimiLM build."""
+"""Delta attention trainer — TransformerTrainer with a DeltaAttentionLM build."""
 from __future__ import annotations
 
-from mini_networks.models.kimi.config import KimiConfig
-from mini_networks.models.kimi.model import KimiLM
+from mini_networks.models.delta_attention.config import DeltaAttentionConfig
+from mini_networks.models.delta_attention.model import DeltaAttentionLM
 from mini_networks.models.transformer.trainer import (
     TransformerTrainer,
     make_transformer_dataloader,
 )
 
-make_kimi_dataloader = make_transformer_dataloader
+make_delta_attention_dataloader = make_transformer_dataloader
 
 
-class KimiTrainer(TransformerTrainer):
+class DeltaAttentionTrainer(TransformerTrainer):
     """Inherits train/evaluate/infer/load_checkpoint — only the model differs."""
 
-    def _build(self, config: KimiConfig) -> KimiLM:  # type: ignore[override]
-        return KimiLM(
+    def _build(self, config: DeltaAttentionConfig) -> DeltaAttentionLM:  # type: ignore[override]
+        return DeltaAttentionLM(
             vocab_size=config.vocab_size,
             d_model=config.d_model,
             n_heads=config.n_heads,
@@ -23,10 +23,10 @@ class KimiTrainer(TransformerTrainer):
             d_ff=config.d_ff,
             seq_len=config.seq_len,
             dropout=config.dropout,
-            kda_per_block=config.kda_per_block,
-            kda_g_min=config.kda_g_min,
-            kda_conv_kernel=config.kda_conv_kernel,
-            kda_decay_rank=config.kda_decay_rank,
+            delta_per_block=config.delta_per_block,
+            delta_g_min=config.delta_g_min,
+            delta_conv_kernel=config.delta_conv_kernel,
+            delta_decay_rank=config.delta_decay_rank,
             use_attn_res=config.use_attn_res,
             attn_res_block_size=config.attn_res_block_size,
             latent_dim=config.latent_dim,

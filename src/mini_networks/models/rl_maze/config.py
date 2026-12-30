@@ -20,7 +20,9 @@ class RLMazeConfig(BaseConfig):
     maze_width: int = 8
     maze_height: int = 8
     maze_density: float = 0.2    # fraction of obstacle cells
-    max_steps: int = 200          # max steps per episode
+    # 100, not 200 (2026-11-06, 5 seeds, 500 episodes): greedy success 0.60 vs 0.20. Longer episodes
+    # only pile up step penalties. More episodes don't help DQN either: 0.00 at 2,000 and 5,000.
+    max_steps: int = 100          # max steps per episode
 
     # Agent type
     agent_type: Literal["q", "dqn", "ppo"] = "dqn"

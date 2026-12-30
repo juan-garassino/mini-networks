@@ -30,6 +30,7 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from mini_networks.core.blocks.attention import EncoderLayer
 
 
 class ImageEncoder(nn.Module):
@@ -74,11 +75,12 @@ class TextEncoder(nn.Module):
         super().__init__()
         self.embed = nn.Embedding(vocab_size, d_model, padding_idx=0)
         self.pos = nn.Embedding(seq_len, d_model)
-        encoder_layer = nn.TransformerEncoderLayer(
+        encoder_layer = EncoderLayer(
             d_model=d_model, nhead=n_heads, dim_feedforward=d_model * 4,
             batch_first=True, dropout=0.0,
         )
-        self.transformer = nn.TransformerEncoder(encoder_layer, num_layers=n_layers)
+        # nested tensors are only a padding speed-up, and MPS (torch 2.2) doesn't implement them
+        self.transformer = nn.TransformerEncoder(encoder_layer, num_layers=n_layers, enable_nested_tensor=False)
         self.proj = nn.Linear(d_model, embed_dim)
 
     def forward(self, tokens: torch.Tensor) -> torch.Tensor:

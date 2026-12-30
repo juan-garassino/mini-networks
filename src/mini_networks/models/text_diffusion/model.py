@@ -35,6 +35,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from mini_networks.core.blocks.attention import EncoderLayer
 
 
 class TextDiffusionLM(nn.Module):
@@ -55,7 +56,7 @@ class TextDiffusionLM(nn.Module):
         self.mask_id = vocab_size  # appended MASK token
         self.token_embed = nn.Embedding(vocab_size + 1, d_model)
         self.pos_embed = nn.Embedding(seq_len, d_model)
-        layer = nn.TransformerEncoderLayer(
+        layer = EncoderLayer(
             d_model, n_heads, dim_feedforward=d_ff,
             dropout=dropout, batch_first=True, activation="gelu",
         )

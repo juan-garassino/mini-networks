@@ -1,4 +1,4 @@
-"""Tests for mini Kimi K3: KDA, SiTU-GLU, LatentMoE, AttnRes, KimiLM, KimiTrainer."""
+"""Tests for mini delta attention: delta, SiTU-GLU, LatentMoE, AttnRes, DeltaAttentionLM, DeltaAttentionTrainer."""
 import os
 import tempfile
 
@@ -6,32 +6,32 @@ import torch
 import torch.nn.functional as F
 
 from mini_networks.core.logging.logger import Logger
-from mini_networks.models.kimi.config import KimiConfig
-from mini_networks.models.kimi.model import (
-    KDALayer,
-    KimiLM,
+from mini_networks.models.delta_attention.config import DeltaAttentionConfig
+from mini_networks.models.delta_attention.model import (
+    DeltaAttentionLayer,
+    DeltaAttentionLM,
     SiTUGLU,
     StableLatentMoE,
 )
-from mini_networks.models.kimi.trainer import KimiTrainer, make_kimi_dataloader
+from mini_networks.models.delta_attention.trainer import DeltaAttentionTrainer, make_delta_attention_dataloader
 
 DATA_ROOT = os.environ.get("MINI_TEST_DATA_ROOT", "/tmp/mini_networks_test_data")
 
 
-class TestKDALayer:
+class TestDeltaAttentionLayer:
     def test_output_shape(self):
-        layer = KDALayer(d_model=32, n_heads=2)
+        layer = DeltaAttentionLayer(d_model=32, n_heads=2)
         x = torch.randn(2, 16, 32)
         assert layer(x).shape == (2, 16, 32)
 
     def test_no_nan(self):
-        layer = KDALayer(d_model=32, n_heads=2)
+        layer = DeltaAttentionLayer(d_model=32, n_heads=2)
         x = torch.randn(4, 16, 32) * 10
         assert torch.isfinite(layer(x)).all()
 
     def test_causality(self):
         """Perturbing a future token must not change earlier outputs."""
-        layer = KDALayer(d_model=16, n_heads=2)
+        layer = DeltaAttentionLayer(d_model=16, n_heads=2)
         layer.eval()
         x = torch.randn(1, 12, 16)
         x2 = x.clone()
@@ -41,8 +41,8 @@ class TestKDALayer:
         assert torch.allclose(o1[:, :8], o2[:, :8], atol=1e-5)
 
     def test_decay_bounded(self):
-        """Retention factors stay in (e^{g_min}, 1) — the K3 bounded-decay claim."""
-        layer = KDALayer(d_model=16, n_heads=2, g_min=-5.0)
+        """Retention factors stay in (e^{g_min}, 1) — the bounded-decay claim."""
+        layer = DeltaAttentionLayer(d_model=16, n_heads=2, g_min=-5.0)
         x = torch.randn(2, 8, 16) * 100
         z = layer._heads(layer.alpha_up(layer.alpha_down(x)) + layer.alpha_bias)
         g = layer.g_min * torch.sigmoid(
@@ -53,7 +53,7 @@ class TestKDALayer:
         assert (alpha <= 1.0).all()  # open interval mathematically; fp32 saturates to 1.0
 
     def test_backprop(self):
-        layer = KDALayer(d_model=16, n_heads=2)
+        layer = DeltaAttentionLayer(d_model=16, n_heads=2)
         x = torch.randn(2, 8, 16)
         layer(x).mean().backward()
         for p in layer.parameters():
@@ -100,15 +100,15 @@ class TestStableLatentMoE:
         assert torch.equal(moe.route_bias, after_train)      # frozen at eval
 
 
-class TestKimiLM:
+class TestDeltaAttentionLM:
     def _model(self, **kwargs):
         defaults = dict(
             vocab_size=64, d_model=32, n_heads=2, n_layers=4, d_ff=64,
             seq_len=16, dropout=0.0, attn_res_block_size=4, latent_dim=16,
-            num_routed=4, router_top_k=2, kda_decay_rank=8,
+            num_routed=4, router_top_k=2, delta_decay_rank=8,
         )
         defaults.update(kwargs)
-        return KimiLM(**defaults)
+        return DeltaAttentionLM(**defaults)
 
     def test_forward_shape(self):
         model = self._model()
@@ -116,7 +116,7 @@ class TestKimiLM:
         assert logits.shape == (2, 16, 64)
 
     def test_causality(self):
-        """Full-model check: KDA + gated attention + AttnRes must all stay causal."""
+        """Full-model check: delta + gated attention + AttnRes must all stay causal."""
         model = self._model()
         model.eval()
         tokens = torch.randint(0, 64, (1, 16))
@@ -161,32 +161,32 @@ class TestKimiLM:
         assert n_with_grad > 0
 
 
-class TestKimiTrainer:
+class TestDeltaAttentionTrainer:
     def _config(self, **kwargs):
         defaults = dict(
             vocab_size=128, d_model=32, n_heads=2, n_layers=4, d_ff=64,
-            seq_len=16, latent_dim=16, num_routed=4, kda_decay_rank=8,
+            seq_len=16, latent_dim=16, num_routed=4, delta_decay_rank=8,
             fast_demo=True, data_root=DATA_ROOT, epochs=1,
         )
         defaults.update(kwargs)
-        return KimiConfig(**defaults)
+        return DeltaAttentionConfig(**defaults)
 
     def test_train_smoke(self):
         config = self._config()
-        trainer = KimiTrainer()
+        trainer = DeltaAttentionTrainer()
         with tempfile.TemporaryDirectory() as tmpdir:
-            logger = Logger(output_dir=tmpdir, run_name="test_kimi")
-            dl = make_kimi_dataloader(config, split="train")
+            logger = Logger(output_dir=tmpdir, run_name="test_delta_attention")
+            dl = make_delta_attention_dataloader(config, split="train")
             trainer.train(config, dl, logger)
             assert len(logger.read_metrics()) > 0
             assert logger.artifact_path("model.pt").exists()
 
     def test_evaluate_and_infer(self):
         config = self._config()
-        trainer = KimiTrainer()
+        trainer = DeltaAttentionTrainer()
         with tempfile.TemporaryDirectory() as tmpdir:
-            logger = Logger(output_dir=tmpdir, run_name="test_kimi")
-            dl = make_kimi_dataloader(config, split="train")
+            logger = Logger(output_dir=tmpdir, run_name="test_delta_attention")
+            dl = make_delta_attention_dataloader(config, split="train")
             trainer.train(config, dl, logger)
             result = trainer.evaluate(config, dl, logger)
             assert "eval_loss" in result
@@ -195,11 +195,11 @@ class TestKimiTrainer:
 
     def test_checkpoint_roundtrip(self):
         config = self._config()
-        trainer = KimiTrainer()
+        trainer = DeltaAttentionTrainer()
         with tempfile.TemporaryDirectory() as tmpdir:
-            logger = Logger(output_dir=tmpdir, run_name="test_kimi")
-            dl = make_kimi_dataloader(config, split="train")
+            logger = Logger(output_dir=tmpdir, run_name="test_delta_attention")
+            dl = make_delta_attention_dataloader(config, split="train")
             trainer.train(config, dl, logger)
-            fresh = KimiTrainer()
+            fresh = DeltaAttentionTrainer()
             fresh.load_checkpoint(config, logger.artifact_path("model.pt").parent)
             assert fresh.model is not None

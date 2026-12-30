@@ -67,7 +67,7 @@ text px) is the router's, re-exported. Type: M PLUS Rounded 1c 500/700/800; Moch
    work closes, round boxes: that reads as a group the data does not have. A frame costs the
    sheet; a repair pass moves the box at either end of the frame's base to another free row.
    (Where a parent and one of its children both feed two stacked boxes, an open U is forced by
-   planarity: the zoo's transformer comb under kimi and deepseek.)
+   planarity: the zoo's transformer comb under delta_attention and compressed_attention.)
 
 ## Components (by role)
 

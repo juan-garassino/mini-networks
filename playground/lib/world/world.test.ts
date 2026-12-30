@@ -333,7 +333,7 @@ for (const preset of ["pixel", "paper"] as const) {
   });
 
   test(`[${preset}] v2 lineage: every parent and child road, ancestors and descendants`, () => {
-    const k = lineage(world, "kimi");
+    const k = lineage(world, "delta_attention");
     assert.deepEqual(k.parents.map((r) => r.from).sort(), ["mamba", "moe", "transformer"]);
     assert.equal(k.parents[0].primary, true);
     assert.equal(k.children.length, 0);
@@ -341,7 +341,7 @@ for (const preset of ["pixel", "paper"] as const) {
     const t = lineage(world, "transformer");
     assert.equal(t.parents.length, 0);
     assert.equal(t.children.length, graph.children.get("transformer")!.length);
-    assert.ok(t.descendants.includes("kimi") && t.descendants.includes("dpo"));
+    assert.ok(t.descendants.includes("delta_attention") && t.descendants.includes("dpo"));
     assert.ok(t.descendants.indexOf("rlhf") < t.descendants.indexOf("dpo"), "nearest generation first");
     const d = lineage(world, "dino");
     assert.deepEqual(d.parents.map((r) => r.from).sort(), ["simclr", "vit"]);
@@ -368,8 +368,8 @@ for (const preset of ["pixel", "paper"] as const) {
       assert.ok(onRoad, `${n.name} does not park on its road`);
     }
     // the primary (incoming) road is preferred
-    const p = parkingSpot(world, "kimi");
-    const prim = world.roads.find((r) => r.to === "kimi" && r.primary)!;
+    const p = parkingSpot(world, "delta_attention");
+    const prim = world.roads.find((r) => r.to === "delta_attention" && r.primary)!;
     const end = prim.lanePoints[prim.lanePoints.length - 1];
     assert.ok(Math.hypot(p.x - end.x, p.y - end.y) < 80);
   });
@@ -493,10 +493,10 @@ for (const preset of ["pixel", "paper"] as const) {
     }
     assert.equal(out[0].node, "transformer");
     // focus first, and a node-zoom camera shows the focus label
-    const focusCam = world.camera.nodes["kimi"].box;
-    const f = placeScreenLabels(world, focusCam, vp, { focus: "kimi" });
-    assert.equal(f[0].node, "kimi");
-    assert.deepEqual(placeScreenLabels(world, focusCam, vp, { focus: "kimi" }), f, "deterministic");
+    const focusCam = world.camera.nodes["delta_attention"].box;
+    const f = placeScreenLabels(world, focusCam, vp, { focus: "delta_attention" });
+    assert.equal(f[0].node, "delta_attention");
+    assert.deepEqual(placeScreenLabels(world, focusCam, vp, { focus: "delta_attention" }), f, "deterministic");
     const ts: number[] = [];
     for (let i = 0; i < 41; i++) {
       const t0 = performance.now();
@@ -551,7 +551,7 @@ for (const preset of ["pixel", "paper"] as const) {
     const byName = new Map(world.nodes.map((n) => [n.name, n]));
     const cases: [string, string[]][] = [
       ["tabular_diffusion", ["tabular_diffusion", "diffusion"]],
-      ["kimi", ["kimi", "moe", "transformer"]],
+      ["delta_attention", ["delta_attention", "moe", "transformer"]],
       ["dpo", ["dpo", "rlhf", "reinforce"]],
       ["audio_melspectrogram", ["audio_melspectrogram", "audio_spectrogram", "audio_classifier", "classifier"]],
       ["classifier", ["classifier"]],
@@ -673,7 +673,8 @@ const crossings = (w: World) => {
  * are long cross-family/secondary edges; a change that adds crossings must
  * justify raising these.
  */
-const CROSSINGS_BOUND = { pixel: 16, paper: 12 } as const;
+// pixel 16 → 18: renaming kimi/deepseek reordered the name-sorted roads of this dropped design
+const CROSSINGS_BOUND = { pixel: 18, paper: 12 } as const;
 
 for (const preset of ["pixel", "paper"] as const) {
   const w = worlds[preset];

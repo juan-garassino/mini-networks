@@ -46,6 +46,7 @@ from mini_networks.models.multimodal.encoders import VisionPatchEncoder
 from mini_networks.models.transformer.tokenizer import CharTokenizer
 
 import logging
+from mini_networks.core.blocks.attention import EncoderLayer
 
 log = logging.getLogger(__name__)
 
@@ -150,7 +151,7 @@ class VLMNet(nn.Module):
         self.tok_embed = nn.Embedding(vocab_size + 1, d_model)  # +1 pad
         self.n_prefix = self.vision.n_patches
         self.pos = nn.Embedding(self.n_prefix + max_text_len, d_model)
-        layer = nn.TransformerEncoderLayer(
+        layer = EncoderLayer(
             d_model, n_heads, dim_feedforward=2 * d_model,
             batch_first=True, activation="gelu",
         )

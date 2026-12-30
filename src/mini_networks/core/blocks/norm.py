@@ -9,8 +9,8 @@ class RMSNorm(nn.Module):
     """Root-mean-square LayerNorm: x * w / sqrt(mean(x^2) + eps) — no mean
     subtraction, no bias (torch<2.4 has no nn.RMSNorm).
 
-    Consumers: models/kimi (KDA head norm, AttnRes keys, LatentMoE),
-    models/deepseek (mHC, compressed-attention q/kv norms, MTP).
+    Consumers: models/delta_attention (delta head norm, AttnRes keys, LatentMoE),
+    models/compressed_attention (mHC, compressed-attention q/kv norms, MTP).
     """
 
     def __init__(self, dim: int, eps: float = 1e-6):

@@ -44,6 +44,17 @@ All three families expose the **same interface** so trainers are drop-in compati
   selected by `TransformerConfig.tokenizer_type` (`"char" | "bpe"`). The trainer saves
   `tokenizer.json` with the checkpoint and `load_checkpoint()` auto-detects which kind
   it is, inferring `vocab_size` from the embedding matrix in the state dict.
+  - **BPE merges stay inside words.** The text is cut into pieces (a word with the
+    space before it, a run of digits, or any other single character) and a merge never
+    joins two pieces, so tokens look like ` de`, ` que`, `ción`. Training counts pairs
+    over the distinct pieces and their frequencies, so it takes seconds, not hours.
+  - **A small corpus wants a small vocabulary.** On 2.1M characters of Spanish, 1,024
+    tokens leaves the typical token a few hundred uses; at 4,096 three quarters of the
+    vocabulary is used under 100 times. 1,024 gives 2.6 characters per token, so the same
+    128-position window reads 2.6 times more text.
+  - **`eval_bpc`** (bits per character) is reported beside `eval_loss` by the
+    transformer-family trainers. `eval_loss` is nats per *token* and cannot be compared
+    across tokenizers; `eval_bpc = eval_loss / (ln 2 × characters per token)` can.
 - **Pluggable FFN** via `TransformerConfig.block_type` (`"standard" | "moe" | "mamba"`),
   built by `_make_ffn()` — every FFN returns `(output, aux_loss)`:
   - **StandardFFN**: Linear → GELU → Linear → Dropout; aux = 0.
@@ -69,18 +80,26 @@ All three families expose the **same interface** so trainers are drop-in compati
   `seq_len` window each step, like `TransformerLM.generate()` (the educational fast-path
   of carrying state lives in the RNN chapter above).
 
-### Mini Kimi K3 — `src/mini_networks/models/kimi/` (registry: `kimi`)
+### Mini looped transformer — `src/mini_networks/models/looped_transformer/` (registry: `looped_transformer`)
 
-A miniature of the Kimi K3 frontier architecture (arXiv 2607.24653) on the same
+One weight-tied block run for several passes, re-injecting the input each time
+(after Ouro/LoopLM, arXiv 2510.25741): half the blocks of `transformer`, twice its
+effective depth. A loss on every pass makes an early pass a real answer, and
+`eval_loss_loop_k` shows what each extra pass through the same weights adds. No
+learned exit gate and no prelude or coda stacks.
+
+### Mini delta attention — `src/mini_networks/models/delta_attention/` (registry: `delta_attention`)
+
+A miniature of a frontier architecture (after the Kimi K3 technical report, arXiv 2607.24653) on the same
 char-level corpus, so its `eval_loss` lands in the same column as `transformer`
-/ `moe` / `mamba`. Four ideas, each ablatable from `KimiConfig`:
+/ `moe` / `mamba`. Four ideas, each ablatable from `DeltaAttentionConfig`:
 
-- **KDA (Kimi Delta Attention)**: linear-time delta-rule recurrence
+- **delta (delta attention)**: linear-time delta-rule recurrence
   `S_t = (I − β k kᵀ) Diag(α) S_{t−1} + β k vᵀ` with a **bounded** per-channel
-  decay `α = exp(g_min · σ(e^A z))` — K3's fix for the overflow that unbounded
-  decays cause in chunked kernels. Hybridized **3 KDA : 1 gated full attention**
+  decay `α = exp(g_min · σ(e^A z))` — the paper's fix for the overflow that unbounded
+  decays cause in chunked kernels. Hybridized **3 delta : 1 gated full attention**
   per block, plus a final always-global layer. Fully **NoPE**: no positional
-  embeddings anywhere; the KDA short-convs + decay carry position.
+  embeddings anywhere; the delta short-convs + decay carry position.
 - **Block Attention Residuals**: instead of one accumulated residual stream,
   each layer softmax-attends (per-layer learnable pseudo-query) over
   [embedding, previous block sums, running partial sum] — attention over
@@ -89,15 +108,15 @@ char-level corpus, so its `eval_loss` lands in the same column as `transformer`
   (`W_down → experts → RMSNorm → W_up`), 2 full-width shared experts, and
   **SiTU-GLU** — SwiGLU with both factors softcapped (`β₁=4`, `β₂=25`), so
   coincident large activations can't blow up. Aux-loss-free balancing: a
-  non-learned per-expert bias nudged by a sign rule (K3's Quantile Balancing
+  non-learned per-expert bias nudged by a sign rule (the paper's Quantile Balancing
   is the distributed-scale version of this idea). First layer's FFN is dense
   (paper Table 1: 1 dense layer). One **MTP** layer predicts token t+2 through
   the aux-loss channel.
 
-### Mini DeepSeek V4 — `src/mini_networks/models/deepseek/` (registry: `deepseek`)
+### Mini compressed attention — `src/mini_networks/models/compressed_attention/` (registry: `compressed_attention`)
 
-The contrasting answer (arXiv 2606.19348): where K3 makes attention *linear*,
-V4 keeps attention but **compresses the KV cache along the sequence**:
+The contrasting answer (after the DeepSeek V4 technical report, arXiv 2606.19348):
+where delta attention makes attention *linear*, this keeps attention but **compresses the KV cache along the sequence**:
 
 - **CSA (Compressed Sparse Attention)**: pool every `m=4` tokens into one KV
   entry (softmax-weighted with learned position biases), score entries with a
@@ -112,13 +131,41 @@ V4 keeps attention but **compresses the KV cache along the sequence**:
   widened to `n_hc×d` and mixed per **sublayer** by dynamic A/B/C maps where B
   is projected **doubly stochastic** via Sinkhorn — non-expansive mixing, so
   deep stacks stay stable (`X_{l+1} = B X_l + C F(A X_l)`).
-- **DeepSeekMoE**: fine-grained routed + shared experts, `sqrt(softplus)`
+- **fine-grained MoE**: fine-grained routed + shared experts, `sqrt(softplus)`
   affinity, aux-loss-free bias balancing plus a slight sequence-wise balance
   loss; the **first block's FFN is hash-routed** by token id. One **MTP** layer
-  predicts t+2, like the real V4.
+  predicts t+2, like the paper.
 
 The pair is the curriculum payload: two frontier labs, three shared problems
 (attention cost, residual bottleneck, sparse FFN), two different answers each.
+
+### Mini LoopFormer — `src/mini_networks/models/loopformer/` (registry: `loopformer`)
+
+Every model above stacks *different* layers. LoopFormer (ICLR 2026, arXiv
+2602.11451) applies the **same** `k=2` blocks `L=8` times: 16 block calls of
+compute for the parameters of a 2-layer model. Plain looped models only work at
+the depth they were trained at; LoopFormer makes depth **elastic**:
+
+- **A pass knows where it is.** The loop is a trajectory through time
+  `t ∈ [0, 1]`. Each pass gets `t` (how far along) and `Δt` (how big a step it
+  takes), embedded and turned into a gate and a scale on both sublayers:
+  `x += gate · f(rms(x) · (1 + scale))`.
+- **Short trajectories must land where the full one lands.** Every step runs
+  the full trajectory (8 steps of 1/8) and one random shorter one (say
+  `[3/8, 1/8, 4/8]`) on the same batch:
+  `CE(full) + 0.1·CE(short) + 0.1·MSE(h_short, stopgrad(h_full))`.
+  That is the whole objective, and it is why the model still works when you ask
+  for 2 or 4 passes at inference (`{"loops": M}` in `infer`).
+- **What to look at.** Training logs `ce_full`, `ce_short` and `consistency`
+  per epoch; evaluation reports `eval_loss` at full depth plus `eval_loss_m1`,
+  `_m2`, `_m4`, `_m8`, the loss at each budget. The paper's own honest result:
+  the loop beats a same-parameter stack only from about 4 passes, and never the
+  same-compute stack. Compare against `transformer` at `n_layers=2` and `16`.
+
+The consistency term is a latent-prediction objective (predict a target
+representation, stop-gradient on the target), which is as close to a JEPA as
+this language lineage gets; the standalone JEPA lives with the self-supervised
+vision models.
 
 ### Text Diffusion (LLaDA-mini) — `src/mini_networks/models/text_diffusion/` (registry: `text_diffusion`)
 
@@ -145,20 +192,123 @@ The quality gate (`core/evalspec.py`) holds all three to a cross-entropy `eval_l
 threshold on char-level text: transformer ≤ 2.6 (M) / 2.0 (L); rnn and mamba ≤ 2.8 (M)
 / 2.2 (L) — attention earns its keep with a tighter bar.
 
+Optional **layers around the loop**: `n_prelude` and `n_coda` add ordinary
+layers with their own weights that run once, before and after the loop (the
+prelude reads the tokens in, the coda writes the answer out, only the middle is
+reused). Both default to 0, which is the paper's model.
+
+### Mini Engram — `src/mini_networks/models/engram/` (registry: `engram`)
+
+Attention has to *compute* that "th" is usually followed by "e". Engram
+(arXiv 2601.07372; it ships inside DeepSeek V4.1-Flash) just **looks it up**:
+the `transformer` above, plus one thing.
+
+- **Hashed n-gram tables.** At each position, the 2-gram and the 3-gram that
+  *end* there are hashed (4 hash functions each, multiply-XOR, prime-sized
+  tables) into small embedding tables. The eight retrieved vectors are
+  concatenated into one memory vector `e`. Token ids are first folded to
+  canonical ids (lowercase, any whitespace = space), so "The" and "the" read
+  the same slots. An n-gram never contains a future token.
+- **A gate the context controls.** Hash tables collide, so a slot holds a
+  blend of every n-gram that landed in it. The lookup knows nothing about the
+  sentence; the hidden state does. So the write is gated by their agreement:
+  `s = <rms(W_K e), rms(h)>/sqrt(d)`, `s <- sign(s)*sqrt(|s|)`,
+  `h <- h + sigmoid(s) * W_V e`, applied before attention in the first two
+  blocks.
+- **One loss.** Plain next-token cross-entropy, nothing added.
+
+`evaluate` reports the evidence: `eval_loss`, `eval_loss_no_memory` (the same
+weights with the memory unplugged — how much the model leans on it) and
+`gate_mean` (how open the gate is on average).
+
+Simplified on purpose: character vocabulary, where a 2-gram is a weak key, so
+the tables are kept small (from 509 and 1021 slots) to make collisions real;
+no short convolution after the gate (production dropped it); one AdamW for
+everything (the paper trains the tables at 5x learning rate without weight
+decay). Our choice, not the paper's: the two insertion points share the
+tables and each has its own `W_K`, `W_V`.
+
+### Rayuela — `src/mini_networks/models/rayuela/` (registry: `rayuela`)
+
+The one network. Named after Cortázar's novel, which can be read at several
+lengths and whose reading order ends in a loop. It introduces **no new
+mechanism**: it is `loopformer`, `engram` and `compressed_attention`'s routed experts in
+ONE shared block, trained with LoopFormer's objective and nothing else. One
+pass, with `c = emb(t) + emb(dt)`:
+
+```
+memory   x += g_e(c) * sigmoid(s) * W_V e
+attend   x += g_a(c) * Attention(rms(x) * (1 + a_a(c)))
+experts  x += g_m(c) * Experts(rms(x) * (1 + a_m(c)))
+```
+
+What only the combination can show:
+
+- The memory vector depends on the tokens alone, so it is looked up once, but
+  the **gate is recomputed on every pass** against the current hidden state:
+  the same memory, re-read with a better-informed question each time.
+- One expert pool serves every pass, so a token can go to different experts
+  as it is refined. `route_switch_rate` is the share of tokens whose
+  first-choice expert changes between adjacent passes.
+
+Two switches, `use_memory` and `use_experts`; with both off it builds exactly
+`loopformer` (same modules, same initialization, same logits — a test asserts
+it), so the four on/off combinations are a clean ablation. `evaluate` reports
+LoopFormer's `eval_loss_m<M>` curve plus `eval_loss_no_memory`, `gate_mean`
+and `route_switch_rate`. Experts are balanced by the bias rule only, so no
+loss term is added.
+
+`eval_loss` is measured on the **last 10% of the text, which no model trains
+on** (since 2026-12-14; before that the text datasets ignored `split` and every
+LM was scored on its own training windows).
+
+## Memory and loops, head to head on Cortázar
+
+Two machines built a memory and a loop independently: an Engram each, and two
+looped transformers from different papers. They were raced on the same data
+(Cortázar's eight books, character level, the last 10% held out), the same budget
+(4,000 batches of 128 random windows of 128 characters, one AdamW at 1e-3) and
+the same Apple GPU, twice (seeds 42 and 7). Held-out loss, nats per character:
+
+| | seed 42 | seed 7 | mean | memory off | params |
+|---|---|---|---|---|---|
+| transformer (4 layers) | 1.386 | 1.393 | 1.390 | | 580k |
+| engram, kept | 1.342 | 1.336 | 1.339 | 2.63 | 745k |
+| engram, the other build | 1.349 | 1.339 | 1.344 | 2.65 | 761k |
+
+| | 1 pass | 2 passes | 4 passes | 8 passes (mean) | params | minutes |
+|---|---|---|---|---|---|---|
+| loopformer (2 shared blocks) | 1.76 | 1.57 | 1.41 | 1.364 (1.349 / 1.380) | 512k | 11–14 |
+| looped_transformer (2 shared blocks) | 1.75 | 1.53 | 1.40 | 1.382 (1.382 / 1.382) | 381k | 7–9 |
+
+- Both Engrams beat the plain transformer by about 0.05 and lean hard on the
+  lookup: with it unplugged the loss almost doubles. The gap between them is
+  smaller than the gap between seeds, so the one `rayuela` is built on stays.
+- The loops tie at full depth: loopformer's lead is smaller than its own swing
+  between seeds. Stopped early, the looped transformer, which scores every pass
+  in training, is as good or better, with fewer weights and in less time.
+  loopformer's case is that one model serves every budget it was asked for. Both
+  stay: they teach different ideas.
+- Two shared blocks run 8 times match a 4-layer transformer with fewer weights.
+
 ## Try it
 
 ```bash
 uv run python main.py train --model transformer --fast_demo
 uv run python main.py train --model rnn --fast_demo
 uv run python main.py train --model mamba --fast_demo
-uv run python main.py train --model kimi --fast_demo
-uv run python main.py train --model deepseek --fast_demo
+uv run python main.py train --model delta_attention --fast_demo
+uv run python main.py train --model engram --fast_demo
+uv run python main.py train --model looped_transformer --fast_demo
+uv run python main.py train --model compressed_attention --fast_demo
+uv run python main.py train --model loopformer --fast_demo
+uv run python main.py train --model rayuela --fast_demo
 uv run python main.py train --model text_diffusion --fast_demo
 ```
 
 ## Latest results
 
-<!-- results:start items=rnn,transformer,mamba,kimi,deepseek,text_diffusion -->
+<!-- results:start items=rnn,transformer,mamba,engram,looped_transformer,loopformer,rayuela,delta_attention,compressed_attention,text_diffusion -->
 
 _Latest sweep: tier S on cpu_
 

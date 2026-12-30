@@ -37,8 +37,10 @@ Colab auto-detection
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
+from pathlib import Path
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(ROOT_DIR, "src")
@@ -49,6 +51,8 @@ if SRC_DIR not in sys.path:
 # ---------------------------------------------------------------------------
 # Colab detection
 # ---------------------------------------------------------------------------
+
+log = logging.getLogger(__name__)
 
 def _in_colab() -> bool:
     """True when running inside a Google Colab kernel."""
@@ -78,6 +82,21 @@ def cmd_serve(args: argparse.Namespace) -> None:
         port=args.port,
         reload=args.reload,
     )
+
+
+def _config_overrides(pairs: list[str], ConfigClass) -> dict:
+    """`--set KEY=VALUE` pairs as config fields. Values are read as YAML, so
+    1024 is an int, true a bool and [1, 2] a list. An unknown key is an error
+    here because the config classes would silently ignore it."""
+    import yaml
+
+    overrides = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or key not in ConfigClass.model_fields:
+            raise SystemExit(f"--set {pair!r}: expected KEY=VALUE with KEY a field of {ConfigClass.__name__}")
+        overrides[key] = yaml.safe_load(value)
+    return overrides
 
 
 def cmd_train(args: argparse.Namespace) -> None:
@@ -112,6 +131,12 @@ def cmd_train(args: argparse.Namespace) -> None:
     extra["resume"] = args.resume
     if getattr(args, "run_name", None):
         extra["run_name"] = args.run_name
+    if getattr(args, "set", None):
+        from mini_networks.core.registry import get_model_registry
+
+        registry = get_model_registry()
+        if args.model in registry:
+            extra.update(_config_overrides(args.set, registry[args.model][0]))
 
     logger = run_model(args.model, fast_demo=args.fast_demo, **extra)
     console.print(f"[green]Done.[/green] Artifacts: {logger.artifacts_dir}")
@@ -136,6 +161,26 @@ def cmd_compose(args: argparse.Namespace) -> None:
     if isinstance(result, dict) and "config" in result:
         console.print("[green]Done.[/green]")
 
+def _eval_config(ConfigClass, checkpoint: str, device: str | None = None):
+    """The config a checkpoint was trained with (config.yaml beside artifacts/).
+
+    Evaluating under a different tier changes the data: a nano config truncates
+    a text file to 4096 characters, which yields another vocabulary than the
+    one a medium-tier language model was trained on. Falls back to a nano
+    config when the run has no readable config.yaml.
+    """
+    import yaml
+
+    from mini_networks.core.checkpoints import config_from_yaml
+
+    saved = Path(checkpoint).resolve().parent / "config.yaml"
+    try:
+        return config_from_yaml(ConfigClass, saved, device)
+    except (OSError, yaml.YAMLError):
+        log.warning("no readable %s: evaluating with a nano config", saved)
+        return ConfigClass(fast_demo=True, **({"device": device} if device else {}))
+
+
 def cmd_evaluate(args: argparse.Namespace) -> None:
     """Evaluate a model from a checkpoint directory.
 
@@ -155,9 +200,7 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     ConfigClass, TrainerClass, DataloaderFn = registry[args.model]
-    config = ConfigClass(fast_demo=True)
-    if args.device:
-        config = config.model_copy(update={"device": args.device})
+    config = _eval_config(ConfigClass, args.checkpoint, args.device)
 
     trainer = TrainerClass()
     trainer.load_checkpoint(config, args.checkpoint)
@@ -174,6 +217,20 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
     console.print(f"[bold]Evaluation results for {args.model}:[/bold]")
     for k, v in metrics.items():
         console.print(f"  {k}: {v:.4f}" if isinstance(v, float) else f"  {k}: {v}")
+
+
+def cmd_gameboy(args: argparse.Namespace) -> None:
+    """Build the tile_diffusion dataset: Pokémon Red from a pret/pokered checkout, or the synthetic world."""
+    from mini_networks.core.data import gameboy
+
+    if args.source == "synthetic":
+        out = args.out or str(gameboy.world_dir(args.data_root, "synthetic"))
+        meta = gameboy.build_synthetic(out)
+    else:
+        out = args.out or str(gameboy.world_dir(args.data_root, "pokered"))
+        meta = gameboy.build_pokered(args.source, out, test_share=args.test_share)
+    keys = ("source", "pictures", "train_maps", "test_maps", "train_screens", "test_screens")
+    print(f"wrote {out}: " + ", ".join(f"{k} {meta[k]}" for k in keys) + f", tilesets {len(meta['tilesets'])}")
 
 
 def cmd_menu(args: argparse.Namespace) -> None:
@@ -468,6 +525,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--checkpoint_root", default=os.path.join(os.getcwd(), "runs"))
     p_train.add_argument("--training_tier", choices=["S", "M", "L"], default="M")
     p_train.add_argument("--no-resume", dest="resume", action="store_false")
+    p_train.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                         help="Set any field of the model's config, e.g. --set tokenizer_type=bpe "
+                              "--set bpe_vocab_size=1024 (repeatable; the value is read as YAML)")
     p_train.add_argument("--run_name", default=None,
                          help="Explicit run name (else timestamp); becomes the MLflow run id")
     p_train.set_defaults(resume=True)
@@ -553,6 +613,17 @@ def build_parser() -> argparse.ArgumentParser:
     # list
     sub.add_parser("list", help="List all models and compositions")
 
+    # gameboy
+    p_gb = sub.add_parser("gameboy", help="Build Game Boy tile datasets for tile_diffusion")
+    gb_sub = p_gb.add_subparsers(dest="gameboy_cmd", required=True)
+    p_gb_build = gb_sub.add_parser("build", help="Extract screens as tile grids")
+    p_gb_build.add_argument("--source", required=True,
+                            help="path to a pret/pokered git checkout (read at HEAD), or 'synthetic'")
+    p_gb_build.add_argument("--out", default=None, help="output folder (default <data_root>/gameboy/<source>)")
+    p_gb_build.add_argument("--data_root", default=os.path.join(os.getcwd(), "data"))
+    p_gb_build.add_argument("--test_share", type=float, default=0.1,
+                            help="share of maps held out per tileset (tilesets with 3+ maps)")
+
     return parser
 
 
@@ -591,6 +662,7 @@ def main() -> None:
         "evaluate":     cmd_evaluate,
         "menu":         cmd_menu,
         "list":         cmd_list,
+        "gameboy":      cmd_gameboy,
     }
 
     handler = dispatch.get(args.command)

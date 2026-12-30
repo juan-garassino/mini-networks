@@ -10,7 +10,7 @@ Commands run through `uv run` so the project environment is used (bare
 ```
 uv sync --dev
 ```
-2. List the 50 models and 23 compositions with their taxonomy.
+2. List the 56 models and 23 compositions with their taxonomy.
 ```
 uv run python main.py list
 ```
@@ -95,13 +95,19 @@ Audio:
 Tabular:
 - `tabular_classifier` MLP/linear/transformer classifier (Iris).
 - `tabular_diffusion` Diffusion model for tabular synthesis.
+- `tile_diffusion` Game Boy screens drawn tile by tile by masked diffusion.
+- `dit` Diffusion transformer painting Game Boy screens pixel by pixel, grown into worlds.
 
 Language:
 - `transformer` Character-level TransformerLM on Tiny Shakespeare.
 - `moe` Mixture-of-Experts LM (router + top-1 experts + balance loss).
 - `mamba` NanoMamba state-space model.
-- `kimi` Mini Kimi K3 (KDA linear-attention hybrid + AttnRes + LatentMoE).
-- `deepseek` Mini DeepSeek V4 (compressed attention + mHC + MTP).
+- `delta_attention` Delta-rule linear attention hybrid + AttnRes + LatentMoE (after Kimi K3).
+- `compressed_attention` Compressed attention + mHC + MTP (after DeepSeek V4).
+- `engram` Transformer with a hashed n-gram lookup memory ahead of attention (after DeepSeek's Engram).
+- `looped_transformer` One weight-tied block run for many passes, with early exit (after Ouro/LoopLM).
+- `loopformer` One block looped with time/step conditioning, so any depth works at inference (after LoopFormer).
+- `rayuela` The one network: LoopFormer's block re-reading Engram's memory and routing to experts each pass.
 - `text_diffusion` LLaDA-mini masked-diffusion char-LM.
 - `rnn` RNN / LSTM / GRU language model.
 - `text_seq2seq` Transformer encoder-decoder.
@@ -157,7 +163,7 @@ compositions (the taxonomy DAG in `core/taxonomy.py`, see docs chapter 14).
 The shared registry lives in `src/mini_networks/core/data/registry.py`.
 - Vision datasets: `mnist`, `fashion_mnist`, `kmnist`, `tri_mnist` (all three, 30 classes).
 - Vision task modes: `classification`, `binary_segmentation`, `multiclass_segmentation`, `detection`, `clip`, `contrastive`.
-- Text datasets: `text_file`, `tiny_shakespeare`.
+- Text datasets: `text_file`, `tiny_shakespeare`, `cortazar` (Cortázar's eight books, Spanish; put the `.txt` files in `data/spanish/authors/cortazar/`, they aren't downloaded).
 - Audio / tabular: `speech_digits`, `synthetic_audio_digits`, `iris`, `synthetic_tabular`.
 - How to add one: `docs/adding_datasets.md`.
 
