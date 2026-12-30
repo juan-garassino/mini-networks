@@ -42,6 +42,6 @@ class TransformerConfig(BaseConfig):
     mamba_d_state: int = 16
     mamba_d_conv: int = 4
 
-    # Tokenizer: "char" (default) or "bpe"
-    tokenizer_type: Literal["char", "bpe"] = "char"
+    # Tokenizer: "char" (default), "bpe", or "byte" (UTF-8 bytes, vocab 256)
+    tokenizer_type: Literal["char", "bpe", "byte"] = "char"
     bpe_vocab_size: int = 512  # target vocab size when tokenizer_type == "bpe"

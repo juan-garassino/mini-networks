@@ -668,6 +668,42 @@ class TextFileDataset(Dataset):
         return x, y
 
 
+class ByteTextFileDataset(Dataset):
+    """Text dataset as UTF-8 bytes (vocab 256); same contiguous split as the char dataset."""
+
+    def __init__(self, file_path: str, seq_len: int = 128, fast_demo: bool = False, split: str = "train"):
+        from mini_networks.models.transformer.tokenizer import ByteTokenizer
+
+        with open(file_path, "r", encoding="utf-8") as f:
+            text = f.read()
+        if fast_demo:
+            text = text[:4096]
+        self.file_path = file_path
+        text = _split_text(text, split)
+        self.text = text
+        self._tokenizer = ByteTokenizer()
+        ids = self._tokenizer.encode(text)
+        self.chars_per_token = len(text) / max(1, len(ids))   # below 1 when there are accents
+        self._data = torch.tensor(ids, dtype=torch.long)
+        self._seq_len = seq_len
+
+    @property
+    def tokenizer(self):
+        return self._tokenizer
+
+    @property
+    def vocab_size(self) -> int:
+        return 256
+
+    def __len__(self) -> int:
+        return max(1, len(self._data) - self._seq_len)
+
+    def __getitem__(self, idx: int):
+        x = self._data[idx: idx + self._seq_len]
+        y = self._data[idx + 1: idx + self._seq_len + 1]
+        return x, y
+
+
 class BPETextFileDataset(Dataset):
     """Text dataset tokenized with BPE (byte pairs merged inside words)."""
 
@@ -840,6 +876,8 @@ def get_dataset(
                 fast_demo=fast_demo,
                 split=split,
             )
+        if tokenizer_type == "byte":
+            return ByteTextFileDataset(file_path=file_path, seq_len=seq_len, fast_demo=fast_demo, split=split)
         return TextFileDataset(file_path=file_path, seq_len=seq_len, fast_demo=fast_demo, split=split)
     elif name == "synthetic_audio_digits":
         return SyntheticAudioDigits(
