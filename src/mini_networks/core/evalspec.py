@@ -97,6 +97,9 @@ EVAL_SPECS: dict[str, EvalSpec] = {
     # otherwise. PROVISIONAL: set from the first trained runs.
     "engram":                _loss(2.6, 2.0, provisional=True),
     "looped_transformer":    _loss(2.6, 2.0, provisional=True),
+    # v1's corpus and depth budget with Inkling's loop around it, so v1's bars
+    # until a trained run says otherwise. PROVISIONAL.
+    "looped_transformer_v2": _loss(2.6, 2.0, provisional=True),
     # PROVISIONAL twin of moe/mamba: full-depth eval_loss on HELD-OUT text
     # (the last 10% — the split fix landed with this model). The paper's own
     # result is that a loop beats its parameter-matched stack only from ~4

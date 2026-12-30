@@ -167,6 +167,22 @@ class BPETokenizer:
         return tok
 
 
+class ByteTokenizer:
+    """UTF-8 bytes as ids (vocab 256): no learned vocabulary, for H-Net-style models that learn their own chunks."""
+
+    vocab_size = 256
+
+    def encode(self, text: str) -> list[int]:
+        return list(text.encode("utf-8"))
+
+    def decode(self, ids: list[int]) -> str:
+        return bytes(i for i in ids if 0 <= i < 256).decode("utf-8", errors="replace")
+
+    def save(self, path: str) -> None:
+        with open(path, "w") as f:
+            json.dump({"type": "byte"}, f)
+
+
 class CharTokenizer:
     """Character-level tokenizer: one id per distinct character.
 

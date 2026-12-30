@@ -199,7 +199,10 @@ class TransformerTrainer(BaseTrainer):
         if tok_path.exists():
             with open(tok_path) as f:
                 data = json.load(f)
-            if "merges" in data:
+            if data == {"type": "byte"}:
+                from mini_networks.models.transformer.tokenizer import ByteTokenizer
+                self.tokenizer = ByteTokenizer()
+            elif "merges" in data:
                 from mini_networks.models.transformer.tokenizer import BPETokenizer
                 self.tokenizer = BPETokenizer.load(str(tok_path))
             else:

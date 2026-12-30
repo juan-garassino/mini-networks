@@ -39,6 +39,7 @@ core/
                      text datasets expose chars_per_token, which the
                      transformer-family trainers use to report eval_bpc, bits per
                      character, the only loss unit comparable across tokenizers.
+                     tokenizer_type="byte": UTF-8 bytes, vocab 256, for H-Net;
                      tokenizer_type="bpe": models/transformer/tokenizer.py, byte
                      pairs merged inside words only; use a small vocabulary on a
                      small corpus, e.g. bpe_vocab_size=1024 on 2M characters)
@@ -112,6 +113,17 @@ models/<name>/       config.py + model.py + trainer.py per model
                      canvas window by window, half a screen apart, each
                      window knowing what is drawn. evaluate adds
                      tile_pairs_seen / seam_pairs_seen / exact_tiles (docs/05).
+                     looped_transformer_v2 = Inkling 2 Mini's loop on v1's
+                     corpus: 1 prelude + 2 shared x 3 passes + 1 coda;
+                     depth_attn (a zero-init learned query per sublayer
+                     reads the earlier blocks), cross_loop (passes restart
+                     from the prelude and read the previous pass through
+                     4 queries + a gate that starts shut; off = v1's
+                     injection), hnet (off by default: byte encoder +
+                     cosine router + chunked loop + EMA dechunk + ratio
+                     loss; use tokenizer_type="byte", compare by eval_bpc).
+                     scripts/loop_v2_arms.py trains its arms + transformer
+                     + v1 on one budget (docs/06).
                      Family still planned: lejepa —
                      docs/superpowers/specs/2026-12-14-loopformer-family-design.md
 compositions/        multi-model pipelines (each exposes train/sample or compare)

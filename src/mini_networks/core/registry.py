@@ -27,6 +27,7 @@ MODEL_NAMES: list[str] = [
     "compressed_attention",
     "engram",
     "looped_transformer",
+    "looped_transformer_v2",
     "loopformer",
     "rayuela",
     "grokking",
@@ -125,6 +126,8 @@ def get_model_registry() -> dict:
     from mini_networks.models.engram.trainer import EngramTrainer
     from mini_networks.models.looped_transformer.config import LoopedTransformerConfig
     from mini_networks.models.looped_transformer.trainer import LoopedTransformerTrainer
+    from mini_networks.models.looped_transformer_v2.config import LoopedTransformerV2Config
+    from mini_networks.models.looped_transformer_v2.trainer import LoopedTransformerV2Trainer
     from mini_networks.models.loopformer.config import LoopformerConfig
     from mini_networks.models.rayuela.config import RayuelaConfig
     from mini_networks.models.rayuela.trainer import RayuelaTrainer
@@ -217,6 +220,7 @@ def get_model_registry() -> dict:
         "compressed_attention": (CompressedAttentionConfig, CompressedAttentionTrainer, make_transformer_dataloader),
         "engram": (EngramConfig, EngramTrainer, make_transformer_dataloader),
         "looped_transformer": (LoopedTransformerConfig, LoopedTransformerTrainer, make_transformer_dataloader),
+        "looped_transformer_v2": (LoopedTransformerV2Config, LoopedTransformerV2Trainer, make_transformer_dataloader),
         "loopformer": (LoopformerConfig, LoopformerTrainer, make_transformer_dataloader),
         "rayuela": (RayuelaConfig, RayuelaTrainer, make_transformer_dataloader),
         "grokking": (GrokkingConfig, GrokkingTrainer, make_grokking_dataloader),

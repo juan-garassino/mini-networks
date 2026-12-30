@@ -52,6 +52,7 @@ DESCRIPTIONS = {
     "compressed_attention":          "Compressed attention: CSA/HCA + hyper-connections + fine-grained MoE + t+2 head",
     "engram":                        "Engram: learned n-gram memory behind a hash, gated before attention",
     "looped_transformer":            "Looped transformer: one weight-tied block, many passes, a loss at each",
+    "looped_transformer_v2":         "Looped transformer v2: Inkling 2 Mini's loop (depth + cross-loop attention), optional H-Net chunking",
     "engram":                        "Mini Engram: hashed n-gram lookup memory behind a context gate",
     "rayuela":                       "Rayuela: looped block that re-reads an n-gram memory and routes to experts each pass",
     "loopformer":                    "Mini LoopFormer: one block looped, time/step conditioning, elastic depth",
@@ -120,7 +121,7 @@ CATEGORY = {name: "Vision / Multimodal" for name in [
     "clip", "diffusion", "segmentation", "detection", "gan",
     "classifier", "resnet", "vit", "vae", "unet_ae", "simclr", "dino",
 ]}
-CATEGORY.update({name: "Language" for name in ["transformer", "moe", "mamba", "delta_attention", "compressed_attention", "engram", "looped_transformer", "loopformer", "rayuela", "grokking", "text_diffusion", "rnn", "lora", "rag", "rlhf", "grpo", "dpo"]})
+CATEGORY.update({name: "Language" for name in ["transformer", "moe", "mamba", "delta_attention", "compressed_attention", "engram", "looped_transformer", "looped_transformer_v2", "loopformer", "rayuela", "grokking", "text_diffusion", "rnn", "lora", "rag", "rlhf", "grpo", "dpo"]})
 CATEGORY["rl_maze"] = "Reinforcement Learning"
 CATEGORY["reinforce"] = "Reinforcement Learning"
 CATEGORY["audio_classifier"] = "Audio"
